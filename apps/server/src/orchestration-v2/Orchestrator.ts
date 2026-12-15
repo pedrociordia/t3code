@@ -232,6 +232,7 @@ import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { AccountRotation } from "./AccountRotation.ts";
+import { isUsageLimitWait } from "./usageLimitRecovery.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -524,6 +525,11 @@ export interface OrchestratorV2Shape {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
     readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
+  }) => Effect.Effect<void, OrchestratorV2Error>;
+  /** Moves a run its account's usage limit failed or keeps waiting to the next rotation account. */
+  readonly continueOnNextAccount: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -1252,6 +1258,8 @@ function instanceDisabledForProject(
     : undefined;
   return machineInstance !== undefined && !resolveProviderInstanceEnabled(machineInstance);
 }
+
+const accountSwitchMessageId = (runId: RunId) => MessageId.make(`account-switch:${runId}`);
 
 /**
  * The provider's latest run stopped on its usage limit and nothing ran after it.
@@ -2128,11 +2136,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     selection: ModelSelection,
     message: Parameters<typeof isBufferedProviderNotification>[0],
+    limited?: ReadonlySet<ProviderInstanceId>,
   ) {
     if (isBufferedProviderNotification(message)) return selection;
     const rotated = yield* accountRotation.selectionForTurn({
       selection,
       projectId: projection.thread.projectId,
+      ...(limited === undefined ? {} : { limited }),
     });
     if (rotated.instanceId === selection.instanceId) return rotated;
     for (const session of projection.providerSessions) {
@@ -8449,9 +8459,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     // Ordinary steers follow their target. A delegated wake belongs to the task that
     // spawned the work, which delegatedTaskRuns traces through its delivery message.
+    const accountSwitchedRunId =
+      command.manualContinuationOfRunId ??
+      (command.dispatchMode.type === "restart_active"
+        ? command.dispatchMode.targetRunId
+        : undefined);
     const taskSourceRunId =
       command.restartContinuationOfRunId ??
-      (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined);
+      (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined) ??
+      (accountSwitchedRunId !== undefined &&
+      command.messageId === accountSwitchMessageId(accountSwitchedRunId)
+        ? accountSwitchedRunId
+        : undefined);
     const continuedTaskId = projection.runs.find((run) =>
       taskSourceRunId === undefined
         ? command.senderThreadId === command.threadId && isActiveRun(run)
@@ -19927,6 +19946,89 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }
               : command,
           );
+        }),
+      );
+    }),
+    continueOnNextAccount: Effect.fn("OrchestratorV2.continueOnNextAccount")(function (input) {
+      return threadDispatch.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const { thread, runs, turnItems, runtimeRequests, providerSessions, providerThreads } =
+            yield* projectionStore
+              .getThreadRecords(
+                input.threadId,
+                ["runs", "turnItems", "runtimeRequests", "providerSessions", "providerThreads"],
+                {
+                  turnItemTypes: ["error"],
+                  turnItemRunIds: [input.runId],
+                  runtimeRequestStatuses: ["pending"],
+                },
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              );
+          const run = latestExecutedRun(runs);
+          if (
+            run?.id !== input.runId ||
+            thread.archivedAt !== null ||
+            thread.deletedAt !== null ||
+            thread.settledOverride === "settled" ||
+            runtimeRequests.length > 0
+          )
+            return;
+          const waiting = run.status === "running" && turnItems.some(isUsageLimitWait);
+          if (!waiting && latestRootProviderFailure(run, turnItems)?.class !== "usage_limit")
+            return;
+          // A continuation's message names the run it took over, so the chain lists every account
+          // that refused this turn.
+          const limited = new Set<ProviderInstanceId>();
+          for (
+            let refused: OrchestrationV2Run | undefined = run;
+            refused !== undefined;
+            refused = runs.find(
+              (candidate) => accountSwitchMessageId(candidate.id) === refused?.userMessageId,
+            )
+          ) {
+            limited.add(refused.providerInstanceId);
+          }
+          const messageId = accountSwitchMessageId(run.id);
+          const createdBy = "agent" as const;
+          const creationSource = "server" as const;
+          const selection = run.modelSelection;
+          const modelSelection = yield* selectionForTurn(
+            { thread, providerSessions, providerThreads },
+            selection,
+            { createdBy, creationSource },
+            limited,
+          );
+          if (modelSelection.instanceId === selection.instanceId) return;
+          const command = {
+            type: "message.dispatch",
+            commandId: yield* idAllocator.allocate
+              .command({ fixtureName: "account-rotation", commandName: "continue" })
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              ),
+            threadId: input.threadId,
+            messageId,
+            modelSelection,
+            text: "Continue where you left off.",
+            attachments: [],
+            createdBy,
+            creationSource,
+            ...(waiting
+              ? { dispatchMode: { type: "restart_active", targetRunId: run.id } }
+              : {
+                  dispatchMode: { type: "start_immediately" },
+                  manualContinuationOfRunId: run.id,
+                }),
+          } satisfies OrchestrationV2Command;
+          if (yield* stopReachedRun(command, input.threadId, run.id)) return;
+          yield* dispatchWithReceiptEffect(command);
         }),
       );
     }),

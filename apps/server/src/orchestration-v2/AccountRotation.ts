@@ -73,8 +73,10 @@ export function accountRotationTarget(input: {
   readonly selection: ModelSelection;
   readonly candidates: ReadonlyArray<AccountRotationCandidate>;
   readonly nowMs: number;
+  /** Accounts that just refused a turn; their bars can still read below the threshold. */
+  readonly limited?: ReadonlySet<ProviderInstanceId>;
 }): ProviderInstanceId | undefined {
-  const { settings, selection, nowMs } = input;
+  const { settings, selection, nowMs, limited } = input;
   if (!settings.enabled) return undefined;
   const order = settings.instanceIds;
   const start = order.indexOf(selection.instanceId);
@@ -82,17 +84,21 @@ export function accountRotationTarget(input: {
   const byId = new Map(input.candidates.map((candidate) => [candidate.instanceId, candidate]));
   const current = byId.get(selection.instanceId);
   const groupKey = current?.continuation?.groupKey;
-  if (current === undefined || groupKey === undefined || !hasUsageData(current.usageLimits)) {
-    return undefined;
-  }
+  if (current === undefined || groupKey === undefined) return undefined;
   const belowThreshold = (candidate: AccountRotationCandidate) =>
     usedPercentForModel(candidate, selection.model, nowMs) < settings.thresholdPercent;
-  if (belowThreshold(current)) return undefined;
+  if (
+    limited?.has(current.instanceId) !== true &&
+    (!hasUsageData(current.usageLimits) || belowThreshold(current))
+  ) {
+    return undefined;
+  }
   for (let step = 1; step < order.length; step += 1) {
     const candidate = byId.get(order[(start + step) % order.length]!);
     if (
       candidate !== undefined &&
       candidate.instanceId !== current.instanceId &&
+      limited?.has(candidate.instanceId) !== true &&
       canTakeTurn(candidate) &&
       candidate.driver === current.driver &&
       candidate.continuation?.groupKey === groupKey &&
@@ -109,6 +115,7 @@ export interface AccountRotationShape {
   readonly selectionForTurn: (input: {
     readonly selection: ModelSelection;
     readonly projectId: ProjectId;
+    readonly limited?: ReadonlySet<ProviderInstanceId>;
   }) => Effect.Effect<ModelSelection>;
 }
 
@@ -125,6 +132,7 @@ export const layer = Layer.effect(
       selectionForTurn: Effect.fn("AccountRotation.selectionForTurn")(function* ({
         selection,
         projectId,
+        limited,
       }) {
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.orElseSucceed(() => undefined),
@@ -156,6 +164,7 @@ export const layer = Layer.effect(
           selection,
           candidates: candidates.flat(),
           nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+          ...(limited === undefined ? {} : { limited }),
         });
         return target === undefined ? selection : { ...selection, instanceId: target };
       }),

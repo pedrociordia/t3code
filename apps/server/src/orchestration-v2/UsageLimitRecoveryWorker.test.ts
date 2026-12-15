@@ -6,11 +6,17 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   RunId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  type ServerProvider,
 } from "@t3tools/contracts";
+import {
+  makeProviderFailure,
+  makeProviderRetryTurnItem,
+} from "@t3tools/provider-core/server/failure";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
@@ -26,6 +32,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -404,5 +411,261 @@ describe("limitRecoveryCommand arming", () => {
           );
         }).pipe(Effect.provide(layerTest));
       }),
+  );
+});
+
+describe("account rotation at a usage limit", () => {
+  const driver = ProviderDriverKind.make("claudeAgent");
+  const [first, second, third] = ["claudeAgent", "claude-second", "claude-third"].map((id) =>
+    ProviderInstanceId.make(id),
+  ) as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
+
+  /** Each run gets one scripted outcome, in order; the last one is left running. */
+  type Limit = "fails" | "waits" | "retries soon" | "stopped, then fails";
+  it.effect.each<{
+    name: string;
+    rotation: ReadonlyArray<ProviderInstanceId>;
+    limits: ReadonlyArray<Limit>;
+    accounts: ReadonlyArray<ProviderInstanceId>;
+  }>([
+    {
+      name: "continues a failed turn",
+      rotation: [first, second],
+      limits: ["fails"],
+      accounts: [first, second],
+    },
+    {
+      name: "continues a turn that waits for the reset",
+      rotation: [first, second],
+      limits: ["waits"],
+      accounts: [first, second],
+    },
+    {
+      name: "tries each account once",
+      rotation: [first, second, third],
+      limits: ["waits", "fails", "waits"],
+      accounts: [first, second, third],
+    },
+    {
+      name: "leaves a short retry alone",
+      rotation: [first, second],
+      limits: ["retries soon"],
+      accounts: [first],
+    },
+    {
+      name: "leaves a stopped turn alone",
+      rotation: [first, second],
+      limits: ["stopped, then fails"],
+      accounts: [first],
+    },
+    { name: "stays off when not listed", rotation: [], limits: ["fails"], accounts: [first] },
+  ])("$name", ({ rotation, limits, accounts }) =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("account-rotation-limit");
+      const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+      const settleTurn = (
+        entry: McpToolkitSupport.ScriptedStartedTurn,
+        outcome: "failed" | "interrupted",
+      ) =>
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          const providerTurnId = ProviderTurnId.make(`provider-turn:${entry.turn.attemptId}`);
+          const terminal = {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: entry.turn.providerThread.id,
+            providerTurnId,
+            runOrdinal: entry.turn.runOrdinal,
+            threadDisposition: "reusable",
+          } as const;
+          const events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> = [
+            {
+              type: "provider_turn.updated",
+              driver,
+              providerTurn: {
+                id: providerTurnId,
+                providerThreadId: entry.turn.providerThread.id,
+                nodeId: entry.turn.rootNodeId,
+                runAttemptId: entry.turn.attemptId,
+                nativeTurnRef: null,
+                ordinal: entry.turn.providerTurnOrdinal,
+                status: outcome,
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+            outcome === "interrupted"
+              ? { ...terminal, status: "interrupted", failure: null }
+              : { ...terminal, status: "failed", failureItemOrdinal: 1, failure: limitFailure },
+          ];
+          yield* Effect.forEach(events, (event) => Queue.offer(entry.events, event), {
+            discard: true,
+          });
+        });
+      const limitFailure = makeProviderFailure({
+        class: "usage_limit",
+        code: "api_error_429",
+        message: "Claude API rate limit.",
+        retryable: true,
+      });
+      const adapters = [first, second, third].map((instanceId) =>
+        McpToolkitSupport.makeScriptedProviderAdapter({
+          instanceId,
+          driver,
+          model: "claude-test",
+          cwd,
+          capabilities: ClaudeProviderCapabilities,
+          turns,
+          onInterrupt: ({ providerTurnId }) =>
+            Effect.suspend(() => {
+              const entry = turns.find(
+                (candidate) => `provider-turn:${candidate.turn.attemptId}` === providerTurnId,
+              );
+              if (entry === undefined) return Effect.void;
+              const stopped = limits[turns.indexOf(entry)] === "stopped, then fails";
+              return settleTurn(entry, stopped ? "failed" : "interrupted");
+            }),
+        }),
+      );
+      const snapshot = (instanceId: ProviderInstanceId): ServerProvider => ({
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-12-15T12:00:00.000Z",
+        models: [],
+        slashCommands: [],
+        skills: [],
+        continuation: { groupKey: "claude:projects:/Users/me/.claude/projects" },
+        // The 429 can arrive while the bars still read below the threshold.
+        usageLimits: {
+          checkedAt: "2026-12-15T12:00:00.000Z",
+          windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 40 }],
+        },
+      });
+      const layerTest = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
+        Layer.provideMerge(
+          McpToolkitSupport.makeMcpTestBaseLayer({
+            prefix: "t3-account-rotation-limit-",
+            name: "account-rotation-limit",
+            adapterRegistry: ProviderAdapterRegistry.layerFromAdapters(adapters),
+            settings: {
+              accountRotation: { enabled: true, instanceIds: rotation },
+              providerInstances: { [second]: { driver }, [third]: { driver } },
+            },
+            runEffectWorker: true,
+            providerInstances: {
+              getInstance: (instanceId) =>
+                Effect.succeed({
+                  snapshot: { getSnapshot: Effect.succeed(snapshot(instanceId)) },
+                } as ProviderInstance),
+            },
+          }),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("thread:account-rotation-limit");
+        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+          orchestrator.streamDomainEvents.pipe(
+            Stream.filter(predicate),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+        const turnRunning = watch(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create"),
+          threadId,
+          projectId: ProjectId.make("project:account-rotation-limit"),
+          title: "Rotation",
+          modelSelection: { instanceId: first, model: "claude-test" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        let started = yield* turnRunning;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start"),
+          threadId,
+          messageId: MessageId.make("message:start"),
+          text: "Do the work",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        for (const [index, limit] of limits.entries()) {
+          yield* Fiber.join(started);
+          const entry = turns[index]!;
+          started = yield* turnRunning;
+          const limitSeen = yield* watch(
+            (event) =>
+              (event.type === "run.updated" && event.payload.status === "failed") ||
+              (event.type === "turn-item.updated" && event.payload.type === "error"),
+          );
+          if (limit === "stopped, then fails") {
+            yield* orchestrator.dispatch({
+              type: "run.interrupt",
+              commandId: CommandId.make("stop"),
+              threadId,
+              runId: entry.turn.runId,
+              reason: "Stopped",
+            });
+          } else if (limit === "waits" || limit === "retries soon") {
+            const now = yield* DateTime.now;
+            yield* Queue.offer(entry.events, {
+              type: "turn_item.updated",
+              driver,
+              turnItem: makeProviderRetryTurnItem({
+                driver,
+                threadId,
+                runId: entry.turn.runId,
+                nodeId: entry.turn.rootNodeId,
+                providerThreadId: entry.turn.providerThread.id,
+                providerTurnId: ProviderTurnId.make(`provider-turn:${entry.turn.attemptId}`),
+                itemOrdinal: 1,
+                failure: limitFailure,
+                retry: {
+                  attempt: 1,
+                  maxAttempts: 300,
+                  retryDelayMs: limit === "waits" ? 21_180_000 : 4_000,
+                },
+                status: "running",
+                startedAt: now,
+                updatedAt: now,
+              }),
+            });
+          } else {
+            yield* settleTurn(entry, "failed");
+          }
+          yield* Fiber.join(limitSeen);
+        }
+        if (accounts.length > limits.length) yield* Fiber.join(started);
+        // Shares the thread lock with the worker, so nothing it would still do is pending after this.
+        yield* orchestrator.continueOnNextAccount({ threadId, runId: turns.at(-1)!.turn.runId });
+
+        const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          turns.map(({ turn }) => turn.modelSelection.instanceId),
+          accounts,
+        );
+        assert.equal(runs.length, accounts.length);
+        assert.equal(thread.modelSelection.instanceId, accounts.at(-1));
+      }).pipe(Effect.provide(layerTest));
+    }),
   );
 });

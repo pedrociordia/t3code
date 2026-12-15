@@ -161,7 +161,8 @@ export const AccountRotationThresholdPercent = Schema.Int.check(
 const DEFAULT_ACCOUNT_ROTATION_THRESHOLD_PERCENT = 90;
 /**
  * A turn on a listed instance whose usage reached the threshold starts on the next listed instance
- * below it. Only instances that resume the same native sessions qualify, so no context is lost.
+ * below it, and a turn its usage limit stops or parks continues there. Only instances that resume
+ * the same native sessions qualify, so no context is lost.
  */
 export const AccountRotationSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

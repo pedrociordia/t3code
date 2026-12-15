@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent, RunId } from "@t3tools/contracts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -11,7 +11,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { isUsageLimitWait, limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
@@ -21,6 +21,35 @@ const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type === "runtime-request.updated" ||
   event.type.startsWith("provider-session.") ||
   (event.type === "turn-item.updated" && event.payload.type === "error");
+
+/** The run an event may show stopped by its account's usage limit. */
+const limitedRunId = (event: OrchestrationV2DomainEvent): RunId | null => {
+  if (event.type === "run.updated" && event.payload.status === "failed") return event.payload.id;
+  return event.type === "turn-item.updated" && isUsageLimitWait(event.payload)
+    ? event.payload.runId
+    : null;
+};
+
+const rotateLimitedRuns = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  yield* forkParked(
+    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+      Effect.gen(function* () {
+        const runId = limitedRunId(event);
+        if (runId === null || !(yield* settings.getSettings).accountRotation.enabled) return;
+        yield* orchestrator.continueOnNextAccount({ threadId: event.threadId, runId });
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.account-rotation.continue-failed", {
+            threadId: event.threadId,
+            cause,
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -84,6 +113,7 @@ const makeSweep = Effect.gen(function* () {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const sweep = yield* makeSweep;
+    yield* rotateLimitedRuns;
     const scheduler = yield* Scheduler.Scheduler;
     yield* scheduler.register("usage-limit-recovery", sweep());
   }),

@@ -1,8 +1,24 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type OrchestrationV2Command,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
+import { PROVIDER_RETRY_BUDGET_MS } from "@t3tools/provider-core/server/failure";
 import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+
+/** With CLAUDE_CODE_RETRY_WATCHDOG the CLI holds the turn open until the limit resets, hours later. */
+export function isUsageLimitWait(item: OrchestrationV2TurnItem): boolean {
+  return (
+    item.type === "error" &&
+    item.status === "running" &&
+    item.failure.class === "usage_limit" &&
+    (item.retry?.retryDelayMs ?? 0) > PROVIDER_RETRY_BUDGET_MS
+  );
+}
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
