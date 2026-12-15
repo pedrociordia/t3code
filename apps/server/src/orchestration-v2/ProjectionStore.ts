@@ -259,6 +259,8 @@ export type ProjectionThreadPullRequests = Pick<
 export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
+  | "title"
+  | "office"
   | "projectId"
   | "branch"
   | "worktreePath"

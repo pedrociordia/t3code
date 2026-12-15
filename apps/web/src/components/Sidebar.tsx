@@ -273,8 +273,13 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
-import { officeRoomRows } from "./sidebar/officeRooms";
-import { officeDepartmentsIn, officeIdentityOfThread, readOfficeDepartments } from "../lib/office";
+import { officeRoomRows, splitOfficeThreads } from "./sidebar/officeRooms";
+import {
+  officeDepartmentOfThread,
+  officeDepartmentsIn,
+  officeIdentityOfThread,
+  readOfficeDepartments,
+} from "../lib/office";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -566,8 +571,14 @@ function useSidebarThreads(input: {
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const {
+    officeThreads,
+    pinnedThreads,
+    activeThreads,
+    workingThreads,
+    snoozedThreads,
+    settledThreads,
+  } = partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -650,6 +661,7 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
+    ...officeThreads,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -660,6 +672,7 @@ function useSidebarThreads(input: {
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
+    [officeThreads, "active"],
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
     [workingThreads, "working"],
@@ -672,6 +685,7 @@ function useSidebarThreads(input: {
     ...partition,
     threads,
     searchableThreads: [
+      ...officeThreads,
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
@@ -731,6 +745,58 @@ function useSidebarThreads(input: {
   };
 }
 
+/** Lists a dropped thread where it landed until the server confirms the move. */
+function resolveDroppedThread(
+  optimisticDrop: SidebarOptimisticDrop | null,
+  workingShelfEnabled: boolean,
+) {
+  if (optimisticDrop === null) return null;
+  return (
+    thread: EnvironmentThreadShell,
+    threadKey: string,
+  ): { readonly section: SidebarSection; readonly thread: EnvironmentThreadShell } | null => {
+    if (optimisticDrop.key !== threadKey) {
+      // A drop can pin a member of the thread's group. Hold it in Pinned until that lands.
+      const orderKey = optimisticDrop.assignedKeys.get(threadKey);
+      return optimisticDrop.section === "pinned" &&
+        orderKey !== undefined &&
+        thread.pinnedAt == null
+        ? {
+            section: "pinned",
+            thread: {
+              ...thread,
+              pinnedAt: optimisticDrop.occurredAt,
+              pinOrderKey: orderKey,
+            },
+          }
+        : null;
+    }
+    const projected = applySidebarThreadDrop(
+      thread,
+      optimisticDrop.section,
+      optimisticDrop.occurredAt,
+      optimisticDrop.assignedKeys.get(threadKey),
+    );
+    const grouped = optimisticDrop.group
+      ? { ...projected, group: optimisticDrop.group.to }
+      : projected;
+    const section: SidebarSection =
+      optimisticDrop.section === "pinned"
+        ? "pinned"
+        : optimisticDrop.section === "settled"
+          ? "settled"
+          : workingShelfEnabled && !grouped.group && isThreadWorking(projected)
+            ? "working"
+            : "active";
+    return {
+      section,
+      thread: optimisticDrop.clearsSnooze
+        ? grouped
+        : { ...grouped, snoozedAt: thread.snoozedAt, snoozedUntil: thread.snoozedUntil },
+    };
+  };
+}
+
 function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const {
     threads,
@@ -743,6 +809,18 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   } = input;
   const preciseNow = new Date().toISOString();
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const leadKeys = new Set(
+    threads
+      .filter(
+        (thread) =>
+          thread.settledOverride !== "settled" &&
+          !effectiveSnoozed(thread, { now: preciseNow }) &&
+          officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId))
+            ?.kind === "trainer",
+      )
+      .map(threadShellKey),
+  );
+  const overrideDroppedThread = resolveDroppedThread(optimisticDrop, workingShelfEnabled);
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads,
@@ -755,62 +833,27 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
-    overrideThread:
-      optimisticDrop === null
-        ? undefined
-        : (thread, threadKey) => {
-            if (optimisticDrop.key !== threadKey) {
-              // A drop can pin a member of the thread's group. Hold it in Pinned until that lands.
-              const orderKey = optimisticDrop.assignedKeys.get(threadKey);
-              return optimisticDrop.section === "pinned" &&
-                orderKey !== undefined &&
-                thread.pinnedAt == null
-                ? {
-                    section: "pinned",
-                    thread: {
-                      ...thread,
-                      pinnedAt: optimisticDrop.occurredAt,
-                      pinOrderKey: orderKey,
-                    },
-                  }
-                : null;
-            }
-            const projected = applySidebarThreadDrop(
-              thread,
-              optimisticDrop.section,
-              optimisticDrop.occurredAt,
-              optimisticDrop.assignedKeys.get(threadKey),
-            );
-            const grouped = optimisticDrop.group
-              ? { ...projected, group: optimisticDrop.group.to }
-              : projected;
-            const section: SidebarSection =
-              optimisticDrop.section === "pinned"
-                ? "pinned"
-                : optimisticDrop.section === "settled"
-                  ? "settled"
-                  : workingShelfEnabled && !grouped.group && isThreadWorking(projected)
-                    ? "working"
-                    : "active";
-            return {
-              section,
-              thread: optimisticDrop.clearsSnooze
-                ? grouped
-                : { ...grouped, snoozedAt: thread.snoozedAt, snoozedUntil: thread.snoozedUntil },
-            };
-          },
+    // Pinned, so every open thread under the lead lists with it. The split below takes them out.
+    overrideThread: (thread, threadKey) =>
+      leadKeys.has(threadKey)
+        ? { section: "pinned", thread }
+        : (overrideDroppedThread?.(thread, threadKey) ?? null),
   });
+  const office = splitOfficeThreads(partition.pinnedThreads, leadKeys);
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
     threads: partition.visibleThreads,
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
+  // The office keeps its own order, so its rows have no place to drag to.
+  for (const thread of office.officeThreads) draggableThreadKeys.delete(threadShellKey(thread));
   return {
+    officeThreads: office.officeThreads,
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
-        ? partition.pinnedThreads
+        ? office.otherThreads
         : orderItemsByPreferredIds({
-            items: partition.pinnedThreads,
+            items: office.otherThreads,
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
@@ -1417,6 +1460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const { collapsedKeys: collapsedNestKeys, toggleNest } = useCollapsedNests();
   const {
+    officeThreads,
     pinnedThreads,
     draggableThreadKeys: listedDraggableThreadKeys,
     activeThreads,
@@ -1502,6 +1546,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (key) => !settledThreadKeys.has(key) && !snoozedThreadKeys.has(key),
   );
   const nestedLists = [
+    officeThreads,
     pinnedThreads,
     ...(projectFolders === null ? [activeThreads] : projectFolders.map((f) => f.threads)),
     visibleWorkingThreads,
@@ -1514,7 +1559,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const nest = nestRows.get(key);
         return nest?.hidden || outlines.has(key)
           ? []
-          : [{ key, depth: nest?.depth ?? 0, identity: officeIdentity(thread) }];
+          : [
+              {
+                key,
+                depth: nest?.depth ?? 0,
+                identity: officeIdentity(thread),
+                departmentId:
+                  officeDepartmentOfThread(
+                    thread,
+                    officeDepartmentsIn(serverConfigs, thread.environmentId),
+                  )?.id ?? null,
+              },
+            ];
       }),
     ),
   );
@@ -2411,7 +2467,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     !isSearchingThreads &&
     !hasProjectFolders &&
-    pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+    officeThreads.length +
+      pinnedThreads.length +
+      activeThreads.length +
+      workingThreads.length +
+      snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
   const showEmptyState = useComposerDraftStore(
@@ -2469,7 +2529,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
     if (
       !hasProjectFolders &&
-      pinnedThreads.length +
+      officeThreads.length +
+        pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
@@ -2536,6 +2597,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [cancelThreadDrag, dragState, sidebarListItems]);
   // Only order, section, or draft changes need layout reads and motion.
   const listMotionLayoutKey = [
+    officeThreads
+      .map(threadShellKey)
+      .filter((key) => !nestRows.get(key)?.hidden)
+      .join(","),
     sidebarListItemsKey,
     projectFolders
       ?.map(
@@ -4032,6 +4097,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           nestDepth={room ? Math.max(0, room.depth - 1) : nest?.depth}
                           roomTint={room?.tint}
                           roomEdge={room?.edge}
+                          roomLed={room?.led}
                           nestedCount={nest?.descendantCount}
                           nestCollapsed={nest?.collapsed}
                           onToggleNest={toggleNest}
@@ -4151,6 +4217,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onDraftContextMenu={handleDraftContextMenu}
                       />,
                     ];
+                    // Above every section and outside the drag list: the lead always comes first.
+                    for (const thread of officeThreads) {
+                      if (nestRows.get(threadShellKey(thread))?.hidden) continue;
+                      items.push(renderThreadRow(thread, "active"));
+                    }
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);

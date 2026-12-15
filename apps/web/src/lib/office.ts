@@ -52,6 +52,11 @@ export const officeIdentityOfThread = (
   departments: ReadonlyArray<OfficeDepartment>,
 ): OfficeIdentity | null => officeIdentityOf(thread.title, resolveOfficeSeat(thread, departments));
 
+export const officeDepartmentOfThread = (
+  thread: Pick<EnvironmentThreadShell, "title" | "office">,
+  departments: ReadonlyArray<OfficeDepartment>,
+): OfficeDepartment | null => resolveOfficeSeat(thread, departments)?.department ?? null;
+
 /** Plans a seat against the office as it is now. */
 export const planSeat = (
   environmentId: EnvironmentId,

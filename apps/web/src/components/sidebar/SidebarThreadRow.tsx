@@ -7,7 +7,11 @@ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
-import { officeIdentityOfThread, useOfficeDepartments } from "../../lib/office";
+import {
+  officeDepartmentOfThread,
+  officeIdentityOfThread,
+  useOfficeDepartments,
+} from "../../lib/office";
 import type { OfficeRoomEdge } from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
@@ -771,6 +775,8 @@ type SidebarThreadRowProps = {
   /** The office room the row draws in: its department's color, and where the row sits in it. */
   roomTint?: ProjectIconColor | undefined;
   roomEdge?: OfficeRoomEdge | undefined;
+  /** The room starts with its director, who names the department. */
+  roomLed?: boolean | undefined;
   onToggleNest?: ((threadKey: string) => void) | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
@@ -960,7 +966,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     };
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
-  const office = officeIdentityOfThread(thread, useOfficeDepartments(thread.environmentId));
+  const officeDepartments = useOfficeDepartments(thread.environmentId);
+  const office = officeIdentityOfThread(thread, officeDepartments);
+  // Away from the director, nothing else on screen says which department an agent works for.
+  const agentDepartment =
+    office?.kind === "agent" && !props.roomLed
+      ? officeDepartmentOfThread(thread, officeDepartments)
+      : null;
   // The portrait stands in for the emoji a director's title starts with.
   const displayTitle =
     office?.kind === "director" ? `${office.name} - ${office.department}` : thread.title;
@@ -1447,6 +1459,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
+  const departmentLabel = agentDepartment ? (
+    <span
+      className="min-w-0 truncate text-xs font-medium text-secondary-label"
+      dir={textDirection(agentDepartment.name)}
+    >
+      {`${agentDepartment.emoji} ${agentDepartment.name}`.trim()}
+    </span>
+  ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
@@ -1839,7 +1859,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
-                  (!props.isActive || variantAction === "unsettle") &&
+                  !office &&
+                    (!props.isActive || variantAction === "unsettle") &&
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
@@ -1849,6 +1870,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {departmentLabel}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2071,7 +2093,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
-          "list-none py-0.5 [content-visibility:auto]",
+          "list-none [content-visibility:auto]",
+          !isAgent && "py-0.5",
           sortable?.isDragging && "relative z-20",
           roomClassName,
           props.dragInGroup && "ps-5",
@@ -2079,7 +2102,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         style={{
           ...sortableRootProps.style,
           ...nestStyle,
-          containIntrinsicSize: `auto ${isAgent || !doing ? 3.75 : 5.5}rem`,
+          containIntrinsicSize: `auto ${isAgent ? 2.75 : doing ? 5.5 : 3.75}rem`,
         }}
       >
         <ThreadHoverCardTrigger
@@ -2107,20 +2130,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             />
           }
         >
-          <div className="relative z-10 flex min-w-0 items-start gap-2.5 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
+          <div
+            className={cn(
+              "relative z-10 flex min-w-0 gap-2.5 px-(--sidebar-row-content-inset)",
+              isAgent ? "items-center py-1" : "items-start py-(--sidebar-content-inset)",
+            )}
+          >
             {/* One column for every rank, so names line up from the trainer down. */}
-            <span className="flex size-10 shrink-0 items-center justify-center">
+            <span
+              className={cn("flex w-10 shrink-0 items-center justify-center", !isAgent && "h-10")}
+            >
               <OfficeAvatar identity={office} size={OFFICE_AVATAR_SIZES[office.kind]} />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex h-5 min-w-0 items-center gap-1.5">
+              <div className={cn("flex min-w-0 items-center gap-1.5", isAgent ? "h-4.5" : "h-5")}>
                 {isRenaming ? (
                   title
                 ) : (
-                  <span className="min-w-0 truncate text-sm font-semibold text-sidebar-foreground">
+                  <span
+                    className={cn(
+                      "text-sm font-semibold text-sidebar-foreground",
+                      // An agent's name is short, so the department beside it gives way first.
+                      isAgent ? "shrink-0" : "min-w-0 truncate",
+                    )}
+                  >
                     {name}
                   </span>
                 )}
+                {departmentLabel}
                 {draftIndicator}
                 {pinIndicator}
                 {hostPressureIcon}
@@ -2138,7 +2175,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <div
                   className={cn(
                     "flex min-w-0 gap-1.5",
-                    isAgent ? "h-5 items-center" : "items-start",
+                    isAgent ? "h-4.5 items-center" : "items-start",
                   )}
                 >
                   <span
