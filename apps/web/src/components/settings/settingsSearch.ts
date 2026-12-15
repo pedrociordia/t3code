@@ -547,6 +547,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "account-rotation",
+    title: msg("Rotate accounts at a usage threshold"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit switch next account subscription instance")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

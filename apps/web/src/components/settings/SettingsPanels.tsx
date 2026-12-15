@@ -102,6 +102,7 @@ import {
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
+import { AccountRotationList } from "./AccountRotationList";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -554,6 +555,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
       : []),
+    ...(!Equal.equals(settings.accountRotation, DEFAULT_UNIFIED_SETTINGS.accountRotation)
+      ? [gt`Rotate accounts at a usage threshold`]
+      : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
       : []),
@@ -748,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
+      accountRotation: DEFAULT_UNIFIED_SETTINGS.accountRotation,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
@@ -2192,6 +2197,55 @@ export function ThreadsSettingsPanel() {
             />
           }
         />
+        {!isProjectScope ? (
+          <SettingsRow
+            serverScoped
+            {...setting("account-rotation")}
+            description={gt`When an account reaches the threshold, the next turn moves to the next checked account. Threads keep their session when the accounts share a projects folder.`}
+            settingKeys={["accountRotation"]}
+            control={
+              <ScopedSwitch
+                settingKeys={["accountRotation"]}
+                checked={settings.accountRotation.enabled}
+                onCheckedChange={(checked) =>
+                  updateSettings({ accountRotation: { enabled: Boolean(checked) } })
+                }
+                aria-label={gt`Rotate accounts at a usage threshold`}
+              />
+            }
+          >
+            {settings.accountRotation.enabled ? (
+              <div className="flex flex-col gap-3">
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>{gt`Switch at this percent used`}</span>
+                  <DraftInput
+                    size="sm"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={100}
+                    className="w-full sm:w-24"
+                    value={String(settings.accountRotation.thresholdPercent)}
+                    onCommit={(next) => {
+                      const percent = Math.round(Number(next));
+                      if (!Number.isFinite(percent) || next.trim() === "") return;
+                      updateSettings({
+                        accountRotation: {
+                          thresholdPercent: Math.min(100, Math.max(1, percent)),
+                        },
+                      });
+                    }}
+                  />
+                </label>
+                <AccountRotationList
+                  instanceIds={settings.accountRotation.instanceIds}
+                  providers={serverProviders}
+                  onChange={(instanceIds) => updateSettings({ accountRotation: { instanceIds } })}
+                />
+              </div>
+            ) : null}
+          </SettingsRow>
+        ) : null}
       </SettingsSection>
 
       {hasServerTargets ? (

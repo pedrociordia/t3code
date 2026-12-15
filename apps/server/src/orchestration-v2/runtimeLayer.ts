@@ -49,6 +49,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderSwitchService from "./ProviderSwitchService.ts";
+import * as AccountRotation from "./AccountRotation.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import { layerThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
@@ -243,6 +244,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerProviderEventIngestorProvided,
       layerProviderSessionManagerProvided,
       ProviderSwitchService.layer,
+      AccountRotation.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
     ),

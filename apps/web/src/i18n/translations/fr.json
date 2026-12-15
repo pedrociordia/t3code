@@ -23688,5 +23688,11 @@
         "stopped": "Arrêt de la recherche d’outils T3"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Changer de compte à un seuil d’utilisation",
+  "345de2e6e96d07a8": "Quand un compte atteint le seuil, le tour suivant passe au compte coché suivant. Les fils gardent leur session si les comptes partagent un dossier projects.",
+  "eead8fb1948e63ad": "Changer à ce pourcentage d’utilisation",
+  "7c584358c71bcd11": "utilisation quota limite changer compte suivant abonnement instance",
+  "9d7ea6677e439e95": "Comptes, le premier est utilisé en premier",
+  "472f5518d891bf45": ["Passer par ", ["name"]]
 }

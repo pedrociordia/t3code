@@ -133,10 +133,24 @@ describe("model switch change", () => {
         { from: selection("gpt"), to: selection("gpt", { thought_level: "high" }) },
         providers,
       ),
-    ).toEqual({ modelChanged: false, effort: { from: "Medium", to: "High" } });
+    ).toEqual({ modelChanged: false, effort: { from: "Medium", to: "High" }, account: null });
     expect(
       resolveModelSwitchChange({ from: selection("gpt"), to: selection("mini") }, providers),
-    ).toEqual({ modelChanged: true, effort: null });
+    ).toEqual({ modelChanged: true, effort: null, account: null });
+  });
+
+  it("names both accounts when only the instance changed", () => {
+    const other = ProviderInstanceId.make("codex_work");
+    expect(
+      resolveModelSwitchChange(
+        { from: selection("gpt"), to: { ...selection("gpt"), instanceId: other } },
+        [{ ...providers[0]!, displayName: "Personal" }],
+      ),
+    ).toEqual({
+      modelChanged: false,
+      effort: null,
+      account: { from: "Personal", to: "codex_work" },
+    });
   });
 
   it("labels the default variant sentinel when the catalog lacks the model", () => {
@@ -148,6 +162,6 @@ describe("model switch change", () => {
         },
         providers,
       ),
-    ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" } });
+    ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" }, account: null });
   });
 });

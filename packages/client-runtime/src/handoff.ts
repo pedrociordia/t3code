@@ -113,26 +113,36 @@ export interface ModelSwitchChange {
   readonly modelChanged: boolean;
   /** Effort labels, set only when the effort changed. */
   readonly effort: { readonly from: string; readonly to: string } | null;
+  /** Instance names, set only when the thread resumed its session on another account. */
+  readonly account: { readonly from: string; readonly to: string } | null;
 }
 
 /**
- * What a recorded model switch visibly changed, or null when it changed neither the model nor the
- * effort. The composer omits an untouched effort, so an unset effort reads as the model's default.
+ * What a recorded model switch visibly changed, or null when it changed neither the account, the
+ * model, nor the effort. The composer omits an untouched effort, so an unset effort reads as the
+ * model's default.
  */
 export function resolveModelSwitchChange(
   { from, to }: OrchestrationV2ModelSwitch,
   providers: ReadonlyArray<ServerProvider>,
 ): ModelSwitchChange | null {
-  const modelsOf = (selection: ModelSelection) =>
-    providers.find((provider) => provider.instanceId === selection.instanceId)?.models;
-  const fromEffort = resolveEffort(from, modelsOf(from));
-  const toEffort = resolveEffort(to, modelsOf(to));
+  const providerOf = (selection: ModelSelection) =>
+    providers.find((provider) => provider.instanceId === selection.instanceId);
+  const fromEffort = resolveEffort(from, providerOf(from)?.models);
+  const toEffort = resolveEffort(to, providerOf(to)?.models);
   const modelChanged = from.model !== to.model;
   const effort =
     fromEffort && toEffort && fromEffort.value !== toEffort.value
       ? { from: fromEffort.label, to: toEffort.label }
       : null;
-  return modelChanged || effort ? { modelChanged, effort } : null;
+  const account =
+    from.instanceId === to.instanceId
+      ? null
+      : {
+          from: providerOf(from)?.displayName ?? from.instanceId,
+          to: providerOf(to)?.displayName ?? to.instanceId,
+        };
+  return modelChanged || effort || account ? { modelChanged, effort, account } : null;
 }
 
 /** The composer's reasoning control for the model; stated values only when the catalog lacks it. */

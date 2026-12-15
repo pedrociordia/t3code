@@ -23580,5 +23580,11 @@
         "stopped": "Se dejó de buscar herramientas de T3"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Rotar cuentas al llegar a un umbral de uso",
+  "345de2e6e96d07a8": "Cuando una cuenta llega al umbral, el siguiente turno pasa a la siguiente cuenta marcada. Los hilos conservan su sesión si las cuentas comparten la carpeta projects.",
+  "eead8fb1948e63ad": "Cambiar al llegar a este porcentaje de uso",
+  "7c584358c71bcd11": "uso cuota límite cambiar siguiente cuenta suscripción instancia",
+  "9d7ea6677e439e95": "Cuentas, la primera se usa primero",
+  "472f5518d891bf45": ["Incluir ", ["name"], " en la rotación"]
 }

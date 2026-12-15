@@ -25269,5 +25269,11 @@
         "stopped": "Zatrzymano przeszukiwanie narzędzi T3"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Zmieniaj konta po osiągnięciu progu użycia",
+  "345de2e6e96d07a8": "Gdy konto osiągnie próg, następna tura przechodzi na kolejne zaznaczone konto. Wątki zachowują sesję, jeśli konta dzielą folder projects.",
+  "eead8fb1948e63ad": "Przełącz przy tym procencie użycia",
+  "7c584358c71bcd11": "użycie limit przełącz następne konto subskrypcja instancja",
+  "9d7ea6677e439e95": "Konta, pierwsze używane jako pierwsze",
+  "472f5518d891bf45": ["Uwzględnij ", ["name"], " w rotacji"]
 }

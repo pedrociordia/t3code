@@ -118,19 +118,24 @@ export function ThreadModelSwitchDivider(props: {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ?? [];
   const change = resolveModelSwitchChange(props.modelSwitch, providers);
   if (change === null) return null;
-  const describe = (selection: ModelSelection, effort: string | undefined) => {
+  const describe = (
+    selection: ModelSelection,
+    effort: string | undefined,
+    account: string | undefined,
+  ) => {
     const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
     const model = provider?.models.find((candidate) => candidate.slug === selection.model);
     const modelName =
       (model ? resolveModelShortName(model, provider?.driver) : undefined) ??
       model?.name ??
       selection.model;
-    return [change.modelChanged ? modelName : null, effort].filter(Boolean).join(" ");
+    const detail = [change.modelChanged ? modelName : null, effort].filter(Boolean).join(" ");
+    return [account, detail].filter(Boolean).join(" · ");
   };
   const { from, to } = props.modelSwitch;
   return (
     <ThreadContextDivider
-      label={`${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`}
+      label={`${describe(from, change.effort?.from, change.account?.from)} → ${describe(to, change.effort?.to, change.account?.to)}`}
       iconColor={props.iconColor}
     />
   );
