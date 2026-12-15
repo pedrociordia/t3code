@@ -482,6 +482,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   waitingForInput: Schema.optional(Schema.Boolean),
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
+  /** The thread the user's sidebar lists this one under. Absent at the top level. */
+  nestedUnderThreadId: Schema.optional(ThreadId),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -544,6 +546,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
+  /** The thread the user's sidebar lists this one under. Absent at the top level. */
+  nestedUnderThreadId: Schema.optional(ThreadId),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
