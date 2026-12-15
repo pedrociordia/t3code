@@ -23276,5 +23276,10 @@
         "stopped": "Stopped searching T3 tools"
       }
     ]
-  ]
+  ],
+  "f87d2d384e3b23b9": "Could not move the thread",
+  "a555c1dcec36c7b8": "Nest under",
+  "7d7ac887e18608c0": "Move to top level",
+  "8731711799fdeb5f": "Show nested threads",
+  "7c485f9cded8b968": "Hide nested threads"
 }

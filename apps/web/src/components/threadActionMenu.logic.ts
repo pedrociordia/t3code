@@ -21,6 +21,7 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | NestMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -39,6 +40,9 @@ export type ThreadActionMenuId =
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
+
+/** `nest` is the submenu. `nest:<thread id>` lists the thread under that thread. */
+export type NestMenuId = "nest" | `nest:${string}` | "unnest";
 
 export type DraftActionMenuId =
   | "copy"
@@ -155,6 +159,10 @@ export type SidebarThreadMenuState = Omit<
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
+  /** The threads this one can list under. */
+  readonly nestTargets?: ReadonlyArray<{ readonly threadId: string; readonly title: string }>;
+  /** The thread lists under another thread. */
+  readonly nested?: boolean;
 };
 
 /**
@@ -165,6 +173,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
   return ![
     "find",
     "organize",
+    "nest",
     "hand-off",
     "popout",
     "new-thread-on-branch",
@@ -422,6 +431,21 @@ export function buildSidebarThreadMenuItems(
             : []),
         ]
       : []),
+    ...(state.nestTargets && state.nestTargets.length > 0
+      ? [
+          {
+            id: "nest" as const,
+            label: resolve(
+              msg({ context: "submenu, list the thread under another thread" })`Nest under`,
+            ),
+            children: state.nestTargets.map((target) => ({
+              id: `nest:${target.threadId}` as const,
+              label: target.title,
+            })),
+          },
+        ]
+      : []),
+    ...(state.nested ? [{ id: "unnest" as const, label: resolve(msg("Move to top level")) }] : []),
     ...(state.canMoveWorkspace
       ? [
           {

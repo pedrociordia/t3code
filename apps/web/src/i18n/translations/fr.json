@@ -23688,5 +23688,10 @@
         "stopped": "Arrêt de la recherche d’outils T3"
       }
     ]
-  ]
+  ],
+  "f87d2d384e3b23b9": "Impossible de déplacer le fil",
+  "a555c1dcec36c7b8": "Imbriquer sous",
+  "7d7ac887e18608c0": "Placer au premier niveau",
+  "8731711799fdeb5f": "Afficher les fils imbriqués",
+  "7c485f9cded8b968": "Masquer les fils imbriqués"
 }

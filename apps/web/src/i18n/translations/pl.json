@@ -25269,5 +25269,10 @@
         "stopped": "Zatrzymano przeszukiwanie narzędzi T3"
       }
     ]
-  ]
+  ],
+  "f87d2d384e3b23b9": "Nie udało się przenieść wątku",
+  "a555c1dcec36c7b8": "Zagnieźdź pod",
+  "7d7ac887e18608c0": "Przenieś na najwyższy poziom",
+  "8731711799fdeb5f": "Pokaż zagnieżdżone wątki",
+  "7c485f9cded8b968": "Ukryj zagnieżdżone wątki"
 }

@@ -23589,5 +23589,10 @@
         "stopped": "Parou de pesquisar ferramentas do T3"
       }
     ]
-  ]
+  ],
+  "f87d2d384e3b23b9": "Não foi possível mover o thread",
+  "a555c1dcec36c7b8": "Aninhar em",
+  "7d7ac887e18608c0": "Mover para o nível superior",
+  "8731711799fdeb5f": "Mostrar threads aninhados",
+  "7c485f9cded8b968": "Ocultar threads aninhados"
 }

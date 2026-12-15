@@ -69,6 +69,16 @@ While the setting is off for a machine, its threads list as normal threads on ev
 
 Mobile cannot start a thread in a group, drag threads, add several selected threads to a group, or pin, settle, or snooze a whole group; use web or desktop for those. Threads on a machine with an older server cannot join a group until you update it. Rename and ungroup do not reach archived threads, or older settled threads this device has not loaded.
 
+### Nested threads
+
+When an agent starts a thread through T3 Code's tools, the new thread lists under the thread that started it. A thread can sit under another nested thread, so an orchestrator, the threads it starts, and their own threads form a tree. Each row keeps its status, and threads under the same parent list in the order they were started.
+
+- **Collapse** (web/desktop): Click the arrow on a row with threads under it. A closed row shows how many threads it hides. The thread you have open stays visible. Each device remembers which rows you closed.
+- **Move a thread** (web/desktop): Open a thread's sidebar menu and choose **Nest under** to list it under another thread in the same project, or **Move to top level** to list it on its own again. Agents can do the same with the thread organize tool.
+- **Sections**: A thread lists with the thread above it in **Pinned**, **Active**, or **Working**, so pinning an orchestrator keeps its threads with it. Snoozed and settled threads stay in their own sections. A thread in a group lists under a thread only when both are in the same group.
+
+On mobile, nested threads list right after the thread above them, without indenting, and cannot be moved from the thread menu.
+
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.

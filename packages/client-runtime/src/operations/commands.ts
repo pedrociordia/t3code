@@ -185,6 +185,11 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
   readonly expectedGroup?: ThreadGroup | null;
 }
 
+export interface SetThreadNestInput extends ThreadCommandInput {
+  /** The thread to list under, or null to list at the top level again. */
+  readonly parentThreadId: ThreadId | null;
+}
+
 interface StartThreadBootstrap {
   readonly createThread?: {
     readonly projectId: ProjectId;
@@ -869,6 +874,17 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
     threadId: input.threadId,
     group: input.group,
     ...(input.expectedGroup === undefined ? {} : { expectedGroup: input.expectedGroup }),
+  });
+});
+
+export const setThreadNest = Effect.fn("EnvironmentCommands.setThreadNest")(function* (
+  input: SetThreadNestInput,
+) {
+  return yield* dispatch({
+    type: "thread.nest.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    parentThreadId: input.parentThreadId,
   });
 });
 
