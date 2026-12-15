@@ -1,4 +1,4 @@
-// Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
+// Agent steps in a linked environment: the same three operations, as that environment's PolarDex tools.
 import {
   type EnvironmentId,
   OrchestratorMcpFailure,
@@ -35,7 +35,7 @@ import {
 // only ceiling on what it starts there is the access the link was paired with.
 const LIMITS = { runtimeMode: "full-access", interactionMode: "default" } as const;
 
-// T3 Connect's edge drops a request that is idle for about 100 s, and t3_thread_wait caps at 45 s.
+// PolarDex Connect's edge drops a request that is idle for about 100 s, and t3_thread_wait caps at 45 s.
 const WAIT_PIECE = Duration.seconds(45);
 
 /** The link is gone or the thread is: asking again cannot help. */

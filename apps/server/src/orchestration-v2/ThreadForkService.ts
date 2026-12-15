@@ -114,6 +114,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        // A seat has one holder, and the source keeps it. Null also stops the title from naming one.
+        office: null,
         ...(input.group === undefined ? {} : { group: input.group }),
         // PR context follows the conversation; watching remains the source thread's responsibility.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(

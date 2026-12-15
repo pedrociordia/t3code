@@ -43,6 +43,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
+import { usePokedexCasing } from "./sidebar/PokedexCasing";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -328,6 +329,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+  const pokedexCasing = usePokedexCasing();
+  const onBackdrop = isSidebarVisible && (stageBackdropVariant !== null || pokedexCasing);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
@@ -400,11 +403,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-              )}
+              variant={onBackdrop ? "media-navigation" : "ghost"}
+              className={cn("pointer-events-auto", onBackdrop && "relative top-auto translate-y-0")}
               aria-label={gt`Toggle main sidebar`}
             />
           }

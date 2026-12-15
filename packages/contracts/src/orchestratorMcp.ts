@@ -52,6 +52,7 @@ import {
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { OfficeSeat } from "./office.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -484,6 +485,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   /** The thread the user's sidebar lists this one under. Absent at the top level. */
   nestedUnderThreadId: Schema.optional(ThreadId),
+  /** The thread's seat in the office. Absent for a plain thread. */
+  office: Schema.optional(OfficeSeat),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -548,6 +551,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   /** The thread the user's sidebar lists this one under. Absent at the top level. */
   nestedUnderThreadId: Schema.optional(ThreadId),
+  /** The thread's seat in the office. Absent for a plain thread. */
+  office: Schema.optional(OfficeSeat),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -970,7 +975,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   lastRunQueued: ScheduledTask.fields.lastRunQueued,
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
+      "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without PolarDex Connect remote access or run permission.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
   blockedByPolicy: Schema.optional(Schema.String).annotate({
@@ -1059,7 +1064,7 @@ export const OrchestratorMcpRequestSecretInput = Schema.Struct({
   }),
   placeholder: Schema.optional(TrimmedNonEmptyString),
   delivery: Schema.optional(Schema.Literals(["secretRef", "file"])).annotate({
-    description: "secretRef (default) for a T3 tool; file for a command.",
+    description: "secretRef (default) for a PolarDex tool; file for a command.",
   }),
   fields: Schema.optional(RequestSecretFields).annotate({
     description:

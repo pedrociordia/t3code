@@ -112,7 +112,7 @@ function tool(
   return { displayName, labels, icon, summaryAction };
 }
 
-// Codex registers "t3-code-direct" for T3 tools kept out of Code Mode.
+// Codex registers "t3-code-direct" for PolarDex tools kept out of Code Mode.
 const T3_MCP_SERVER_ALIASES = new Set([
   "t3-code",
   "t3_code",
@@ -244,12 +244,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
-  create_threads: tool(["Create", "Creating", "Created", "T3 threads"], "thread-create"),
-  t3_thread_start: tool(["Start", "Starting", "Started", "a T3 thread"], "thread-create"),
-  t3_thread_list: tool(["List", "Listing", "Listed", "T3 threads"], "thread-list"),
-  t3_thread_read: tool(["Read", "Reading", "Read", "a T3 thread"], "thread-read"),
-  t3_thread_send: tool(["Send", "Sending", "Sent", "to a T3 thread"], "thread-send"),
-  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a T3 thread"], "thread-wait"),
+  create_threads: tool(["Create", "Creating", "Created", "PolarDex threads"], "thread-create"),
+  t3_thread_start: tool(["Start", "Starting", "Started", "a PolarDex thread"], "thread-create"),
+  t3_thread_list: tool(["List", "Listing", "Listed", "PolarDex threads"], "thread-list"),
+  t3_thread_read: tool(["Read", "Reading", "Read", "a PolarDex thread"], "thread-read"),
+  t3_thread_send: tool(["Send", "Sending", "Sent", "to a PolarDex thread"], "thread-send"),
+  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a PolarDex thread"], "thread-wait"),
   t3_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],
     "workflow-stop",
@@ -259,11 +259,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "background-wait",
   ),
   t3_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a PolarDex thread"],
     "thread-interrupt",
   ),
   t3_thread_force_stop: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a PolarDex thread"],
     "thread-interrupt",
   ),
   t3_worktree_handoff: tool(
@@ -419,7 +419,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  t3_thread_update: tool(["Update", "Updating", "Updated", "T3 thread metadata"], "thread-update"),
+  t3_thread_update: tool(
+    ["Update", "Updating", "Updated", "PolarDex thread metadata"],
+    "thread-update",
+  ),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -445,6 +448,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_environment_preferences_update: tool(
     ["Update", "Updating", "Updated", "environment preferences"],
+    "environment-update",
+  ),
+  t3_office_read: tool(["Read", "Reading", "Read", "the office"], "thread-list"),
+  t3_office_assign: tool(["Assign", "Assigning", "Assigned", "an office seat"], "thread-update"),
+  t3_office_department: tool(
+    ["Update", "Updating", "Updated", "an office department"],
     "environment-update",
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
@@ -477,11 +486,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-  t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
-  tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
+  t3_feedback: tool(["Write", "Writing", "Wrote", "PolarDex feedback"], "feedback"),
+  tool_search: tool(["Search", "Searching", "Searched", "PolarDex tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
 
-/** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+/** Every PolarDex MCP tool with row and summary copy; the server type-checks its toolkits against it. */
 export type T3McpToolId = keyof typeof T3_MCP_TOOL_DEFINITIONS;
 
 const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = T3_MCP_TOOL_DEFINITIONS;
@@ -529,7 +538,9 @@ function parseT3McpToolName(value: string): string | null {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed = /^(?:mcp[-_]{1,2})?(?:t3[-_ ]?code|polardex)(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(
+    label,
+  );
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.

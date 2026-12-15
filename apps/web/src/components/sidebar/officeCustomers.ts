@@ -1,22 +1,23 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { nestedParentKey } from "@t3tools/client-runtime/state/thread-nesting";
-import { parseOfficeTitle } from "@t3tools/shared/officeIdentity";
+import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 
 import type { SidebarThreadSummary } from "../../types";
 
 type OfficeThread = Pick<
   SidebarThreadSummary,
-  "environmentId" | "id" | "nestedUnderThreadId" | "title"
+  "environmentId" | "id" | "nestedUnderThreadId" | "title" | "office"
 >;
 
 /** The customers each director's open agents work for, in list order, by the director's thread key. */
 export function officeCustomersByDirector(
   threads: ReadonlyArray<OfficeThread>,
+  identityOf: (thread: OfficeThread) => OfficeIdentity | null,
   isOpen: (threadKey: string) => boolean,
 ): ReadonlyMap<string, string> {
   const members = new Map(
     threads.flatMap((thread) => {
-      const identity = parseOfficeTitle(thread.title);
+      const identity = identityOf(thread);
       const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
       return identity === null
         ? []

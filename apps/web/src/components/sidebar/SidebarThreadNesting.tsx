@@ -67,7 +67,7 @@ export function SidebarNestToggle(props: {
       variant="ghost-muted"
       aria-expanded={!props.collapsed}
       aria-label={props.collapsed ? gt`Show nested threads` : gt`Hide nested threads`}
-      className="-ms-1 shrink-0"
+      className="shrink-0"
       onClick={(event) => {
         event.stopPropagation();
         props.onToggle(props.threadKey);

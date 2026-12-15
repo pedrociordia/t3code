@@ -1,6 +1,6 @@
 {
   "fill": {
-    "solid": "display-p3:0.00000,0.00000,0.00000,1.00000"
+    "solid": "srgb:0.87451,0.16078,0.16863,1.00000"
   },
   "groups": [
     {
@@ -29,8 +29,8 @@
           "image-name": "text.svg",
           "name": "Text",
           "position": {
-            "scale": 8.5,
-            "translation-in-points": [0, -40]
+            "scale": 1,
+            "translation-in-points": [0, 0]
           }
         }
       ],

@@ -1,0 +1,101 @@
+import type { ProjectIconColor } from "@t3tools/contracts";
+import { nestedParentKey } from "@t3tools/client-runtime/state/thread-nesting";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
+
+import { officeTint } from "./OfficeAvatar";
+
+export type OfficeRoomEdge = "only" | "first" | "middle" | "last";
+export interface OfficeRoomRow {
+  readonly tint: ProjectIconColor;
+  readonly edge: OfficeRoomEdge;
+  /** Levels below the director, whose row starts the room. */
+  readonly depth: number;
+  /** A director's row starts the room, so its members need not name the department. */
+  readonly led: boolean;
+}
+
+/**
+ * The department room each listed row draws in: a director and the rows under it, at any depth.
+ * Agents listed away from their director share a room with their neighbors of the same department.
+ * `rows` are the drawn rows of one list, in order.
+ */
+export function officeRoomRows(
+  rows: ReadonlyArray<{
+    readonly key: string;
+    readonly depth: number;
+    readonly identity: OfficeIdentity | null;
+    readonly departmentId: string | null;
+  }>,
+): ReadonlyMap<string, OfficeRoomRow> {
+  const rooms: Array<{
+    tint: ProjectIconColor;
+    depth: number;
+    led: boolean;
+    departmentId: string | null;
+    members: (typeof rows)[number][];
+  }> = [];
+  let room: (typeof rooms)[number] | undefined;
+  for (const row of rows) {
+    const { identity, depth, departmentId } = row;
+    if (identity?.kind === "director") {
+      room = { tint: officeTint(identity), depth, led: true, departmentId, members: [] };
+      rooms.push(room);
+    } else if (
+      room === undefined ||
+      depth <= room.depth ||
+      (!room.led && depth === room.depth + 1 && departmentId !== room.departmentId)
+    ) {
+      room = undefined;
+      if (identity?.kind === "agent") {
+        room = {
+          tint: officeTint(identity),
+          depth: depth - 1,
+          led: false,
+          departmentId,
+          members: [],
+        };
+        rooms.push(room);
+      }
+    }
+    room?.members.push(row);
+  }
+  return new Map(
+    rooms.flatMap(({ tint, depth, led, members }) =>
+      members.map(({ key, depth: rowDepth }, index) => {
+        const first = index === 0;
+        const last = index === members.length - 1;
+        const edge = first ? (last ? "only" : "first") : last ? "last" : "middle";
+        return [key, { tint, edge, depth: rowDepth - depth, led }] as const;
+      }),
+    ),
+  );
+}
+
+/** Takes the leads and every thread under them out of a list, at any depth. */
+export function splitOfficeThreads(
+  threads: readonly EnvironmentThreadShell[],
+  leadKeys: ReadonlySet<string>,
+) {
+  if (leadKeys.size === 0) return { officeThreads: [], otherThreads: threads };
+  const keyOf = (thread: EnvironmentThreadShell) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const byKey = new Map(threads.map((thread) => [keyOf(thread), thread] as const));
+  const underLead = (thread: EnvironmentThreadShell) => {
+    const seen = new Set<string>();
+    let key: string | null = keyOf(thread);
+    while (key !== null && !seen.has(key)) {
+      if (leadKeys.has(key)) return true;
+      seen.add(key);
+      const parent = byKey.get(key);
+      key = parent ? nestedParentKey(parent) : null;
+    }
+    return false;
+  };
+  const office = new Set(threads.filter(underLead));
+  return {
+    officeThreads: threads.filter((thread) => office.has(thread)),
+    otherThreads: threads.filter((thread) => !office.has(thread)),
+  };
+}

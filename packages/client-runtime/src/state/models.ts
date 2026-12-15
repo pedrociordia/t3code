@@ -7,6 +7,7 @@ import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
   MessageId,
+  OfficeSeat,
   OrchestrationProjectShell,
   OrchestrationV2ProviderGoal,
   OrchestrationV2RunStatus,
@@ -253,6 +254,8 @@ export interface EnvironmentThreadShell {
   readonly group?: OrchestrationV2ThreadShell["group"];
   /** The thread this one lists under; see `nestedUnderThreadId` on the thread shell. */
   readonly nestedUnderThreadId?: ThreadId | null;
+  /** The thread's office seat. Null is a plain thread by choice; absent lets its title decide. */
+  readonly office?: OfficeSeat | null;
   readonly pullRequests: ReadonlyArray<import("@t3tools/contracts").ThreadPullRequestLink>;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
@@ -445,6 +448,7 @@ export function presentThreadShell(
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.nestedUnderThreadId ? { nestedUnderThreadId: thread.nestedUnderThreadId } : {}),
+    ...(thread.office === undefined ? {} : { office: thread.office }),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),

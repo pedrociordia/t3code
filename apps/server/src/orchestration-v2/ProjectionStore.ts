@@ -259,6 +259,8 @@ export type ProjectionThreadPullRequests = Pick<
 export type ProjectionSettlementCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
+  | "title"
+  | "office"
   | "projectId"
   | "branch"
   | "worktreePath"
@@ -2224,7 +2226,7 @@ export function threadShellFromProjection(
         (left, right) =>
           DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
       )[0] ?? null;
-  // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
+  // PolarDex's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
   const latestRun =
@@ -2436,6 +2438,7 @@ export function threadShellFromProjection(
     ...(projection.thread.nestedUnderThreadId
       ? { nestedUnderThreadId: projection.thread.nestedUnderThreadId }
       : {}),
+    ...(projection.thread.office === undefined ? {} : { office: projection.thread.office }),
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
     ...(projection.thread.toolOverrides === undefined
       ? {}
@@ -2722,6 +2725,7 @@ function shellFromState(input: {
     ...(input.state.thread.nestedUnderThreadId
       ? { nestedUnderThreadId: input.state.thread.nestedUnderThreadId }
       : {}),
+    ...(input.state.thread.office === undefined ? {} : { office: input.state.thread.office }),
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
     ...(input.state.thread.toolOverrides === undefined
       ? {}

@@ -8,7 +8,12 @@ const CHAIN_TYPES: ReadonlySet<unknown> = new Set(["user", "assistant", "attachm
 type Entry = object;
 
 // The SDK writes this title when it creates the fork, before an import can claim it.
-export const CLAUDE_COMPACTION_TITLE = "T3 Code (background compaction)";
+export const CLAUDE_COMPACTION_TITLE = "PolarDex (background compaction)";
+// Forks left on disk by builds before the rename.
+const LEGACY_CLAUDE_COMPACTION_TITLE = "T3 Code (background compaction)";
+
+export const isClaudeCompactionTitle = (title: unknown) =>
+  title === CLAUDE_COMPACTION_TITLE || title === LEGACY_CLAUDE_COMPACTION_TITLE;
 
 const queuedCommand = (entry: Entry) =>
   field(field(entry, "attachment"), "type") === "queued_command";
@@ -76,7 +81,7 @@ function parseTranscript(text: string, live = false): ReadonlyArray<Entry> | und
 export function isUnusedClaudeCompaction(text: string, interruptedCut?: string) {
   const entries = parseTranscript(text);
   const title = entries?.findLast((entry) => field(entry, "type") === "custom-title");
-  if (!entries || field(title, "customTitle") !== CLAUDE_COMPACTION_TITLE) return false;
+  if (!entries || !isClaudeCompactionTitle(field(title, "customTitle"))) return false;
   return entries.every((entry, index) => {
     if (field(entry, "forkedFrom") != null || field(entry, "isSidechain") === true) return true;
     if (queuedCommand(entry)) return false;
