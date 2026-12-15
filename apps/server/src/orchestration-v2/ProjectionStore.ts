@@ -118,6 +118,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import {
+  OFFICE_ASSIGNMENT_MIN_LENGTH,
+  officeAssignmentExcerpt,
+  officeShowsAssignment,
+} from "@t3tools/shared/officeIdentity";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
@@ -1600,6 +1605,7 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly latest_assignment_text: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -2167,6 +2173,18 @@ function secretRequestAsPendingInput(
   };
 }
 
+// Both shell builders read the same prefix, so a long message cannot make them differ.
+const OFFICE_ASSIGNMENT_SOURCE_LENGTH = 2000;
+
+/** Bounded and limited to the few rows that show it, so shells stay independent of the transcript. */
+const officeAssignment = (title: string, message: string | null) => {
+  const assignment =
+    message === null || !officeShowsAssignment(title)
+      ? null
+      : officeAssignmentExcerpt(message.slice(0, OFFICE_ASSIGNMENT_SOURCE_LENGTH));
+  return assignment === null ? {} : { officeAssignment: assignment };
+};
+
 /**
  * A secret card is answered while its agent waits in the run. A link card's
  * agent asked without waiting, so the card waits on the user after its run,
@@ -2377,6 +2395,14 @@ export function threadShellFromProjection(
     latestVisibleMessage: null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
+    ...officeAssignment(
+      projection.thread.title,
+      userMessages.find(
+        (message) =>
+          message.creationSource !== "server" &&
+          message.text.length >= OFFICE_ASSIGNMENT_MIN_LENGTH,
+      )?.text ?? null,
+    ),
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
@@ -2572,6 +2598,7 @@ type ShellThreadState = {
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
+  readonly latestAssignmentText: string | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
@@ -2668,6 +2695,7 @@ function shellFromState(input: {
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
+    ...officeAssignment(input.state.thread.title, input.state.latestAssignmentText),
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
@@ -11467,6 +11495,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              CASE WHEN json_extract(t.payload_json, '$.title') LIKE '% - %' THEN (
+                SELECT substr(json_extract(message.payload_json, '$.text'), 1, ${OFFICE_ASSIGNMENT_SOURCE_LENGTH})
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'user'
+                  AND json_extract(message.payload_json, '$.creationSource') <> 'server'
+                  AND length(json_extract(message.payload_json, '$.text')) >= ${OFFICE_ASSIGNMENT_MIN_LENGTH}
+                  AND NOT ${isIdleCompactionMessage("message")}
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) END AS latest_assignment_text,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -12255,6 +12294,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
+          latestAssignmentText: row.latest_assignment_text,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,

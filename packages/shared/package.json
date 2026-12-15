@@ -53,6 +53,10 @@
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"
     },
+    "./officeIdentity": {
+      "types": "./src/officeIdentity.ts",
+      "import": "./src/officeIdentity.ts"
+    },
     "./sidebarRowLayout": {
       "types": "./src/sidebarRowLayout.ts",
       "import": "./src/sidebarRowLayout.ts"

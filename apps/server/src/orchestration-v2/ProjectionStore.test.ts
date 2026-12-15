@@ -9084,6 +9084,92 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("tells office directors' shells their last real assignment", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const assignmentFor = Effect.fnUntraced(function* (key: string, title: string) {
+        const threadId = ThreadId.make(`thread:office:${key}`);
+        yield* store.apply({
+          id: EventId.make(`event:office:${key}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("project:office"),
+            title,
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        for (const [index, [createdBy, creationSource, text]] of (
+          [
+            ["user", "web", "Plan the launch"],
+            ["agent", "mcp", "Review the **invoices**\n\nfor March"],
+            ["user", "web", "ok, go on"],
+            ["agent", "server", "Continue where you left off"],
+          ] as const
+        ).entries()) {
+          const at = DateTime.add(now, { seconds: index });
+          const id = MessageId.make(`message:office:${key}:${index}`);
+          yield* store.apply({
+            id: EventId.make(`event:office:${key}:${index}`),
+            type: "message.updated",
+            threadId,
+            occurredAt: at,
+            payload: {
+              createdBy,
+              creationSource,
+              id,
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text,
+              attachments: [],
+              streaming: false,
+              createdAt: at,
+              updatedAt: at,
+            },
+          });
+        }
+        const sqlShell = (yield* store.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        const memoryShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        return [sqlShell?.officeAssignment, memoryShell.officeAssignment];
+      });
+      const expected = "Review the invoices for March";
+      assert.deepEqual(yield* assignmentFor("director", "⚡️ Pikachu - Desarrollo"), [
+        expected,
+        expected,
+      ]);
+      assert.deepEqual(yield* assignmentFor("ordinary", "Login - fix redirect"), [
+        undefined,
+        undefined,
+      ]);
+    }),
+  );
+
   it.effect.each([
     ["T3 Code's idle compaction", "agent", "server", undefined, true, "/compact"],
     ["compacting on return", "user", "web", "onReturn", true, "/compact"],

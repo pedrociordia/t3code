@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 3 as const;
+// 3 lacks office assignments, and resuming it would not fetch them.
+export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 4 as const;
 // Older caches may contain human turns that bypassed server history budgets.
 // 7 can hold deferred-turn folds, which a client that reads only 5 would open as work-only folds.
 export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 7 as const;

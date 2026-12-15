@@ -1,0 +1,7 @@
+portraits.png: 40 px cells in rows of 17, cut around each face at the size it was drawn.
+Cells 0 to 150 are the first 151 species in national order, then Ash (151) and Aura (152).
+
+Species: PokeAPI/sprites, commit 97d1af6e.
+Ash and Aura: smogon/sprites, commit b105c8c1.
+
+The Pokémon images belong to their owners. They are not covered by this repository's license.
