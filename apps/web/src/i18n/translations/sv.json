@@ -23417,5 +23417,16 @@
         "stopped": "Slutade söka bland T3-verktyg"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Byt konto vid en användningsgräns",
+  "345de2e6e96d07a8": "När ett konto når gränsen flyttas nästa tur till nästa markerade konto. Trådar behåller sin session när kontona delar en projects-mapp.",
+  "eead8fb1948e63ad": "Byt vid denna andel använd",
+  "7c584358c71bcd11": "användning kvot gräns byt nästa konto prenumeration instans",
+  "9d7ea6677e439e95": "Konton, det första används först",
+  "472f5518d891bf45": ["Rotera via ", ["name"]],
+  "f87d2d384e3b23b9": "Det gick inte att flytta tråden",
+  "a555c1dcec36c7b8": "Lägg under",
+  "7d7ac887e18608c0": "Flytta till översta nivån",
+  "8731711799fdeb5f": "Visa underordnade trådar",
+  "7c485f9cded8b968": "Dölj underordnade trådar"
 }

@@ -23276,5 +23276,16 @@
         "stopped": "Stopped searching T3 tools"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Rotate accounts at a usage threshold",
+  "345de2e6e96d07a8": "When an account reaches the threshold, the next turn moves to the next checked account. Threads keep their session when the accounts share a projects folder.",
+  "eead8fb1948e63ad": "Switch at this percent used",
+  "7c584358c71bcd11": "usage quota rate limit switch next account subscription instance",
+  "9d7ea6677e439e95": "Accounts, first used first",
+  "472f5518d891bf45": ["Rotate through ", ["name"]],
+  "f87d2d384e3b23b9": "Could not move the thread",
+  "a555c1dcec36c7b8": "Nest under",
+  "7d7ac887e18608c0": "Move to top level",
+  "8731711799fdeb5f": "Show nested threads",
+  "7c485f9cded8b968": "Hide nested threads"
 }

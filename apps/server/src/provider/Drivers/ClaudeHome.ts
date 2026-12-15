@@ -151,19 +151,40 @@ export const claudeLocalSettingsDirectory = Effect.fn("claudeLocalSettingsDirect
   }
 });
 
+// Only keys use real paths: the spawn keeps the literal path, which names the Keychain login.
+const realPathOr = (fileSystem: FileSystem.FileSystem, target: string) =>
+  fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
+
+/** One Claude login: instances that reach one home through a symlink share it. */
+export const makeClaudeCredentialKey = Effect.fn("makeClaudeCredentialKey")(function* (
+  config: Pick<ClaudeSettings, "homePath">,
+  environment?: NodeJS.ProcessEnv,
+): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
+  return `claude:home:${yield* realPathOr(fileSystem, resolvedHomePath)}`;
+});
+
+// Claude Code resumes a session from its transcript under <home>/projects, so homes that link one
+// projects folder (each with its own login) can resume each other's sessions.
 export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationGroupKey")(
   function* (
     config: Pick<ClaudeSettings, "homePath">,
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
     const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    // Two instances that reach one Claude home through a symlink share sessions, so they can resume.
-    // Only the key uses the real path: the spawn keeps the literal path, which names the Keychain login.
-    const canonicalHomePath = yield* fileSystem
-      .realPath(resolvedHomePath)
-      .pipe(Effect.orElseSucceed(() => resolvedHomePath));
-    return `claude:home:${canonicalHomePath}`;
+    const canonicalProjectsPath = yield* fileSystem
+      .realPath(path.join(resolvedHomePath, "projects"))
+      .pipe(
+        Effect.catch(() =>
+          realPathOr(fileSystem, resolvedHomePath).pipe(
+            Effect.map((home) => path.join(home, "projects")),
+          ),
+        ),
+      );
+    return `claude:projects:${canonicalProjectsPath}`;
   },
 );
 

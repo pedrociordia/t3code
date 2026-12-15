@@ -511,6 +511,10 @@
       "types": "./src/state/threadList.ts",
       "default": "./src/state/threadList.ts"
     },
+    "./state/thread-nesting": {
+      "types": "./src/state/threadNesting.ts",
+      "default": "./src/state/threadNesting.ts"
+    },
     "./state/thread-selection": {
       "types": "./src/state/threadSelection.ts",
       "default": "./src/state/threadSelection.ts"

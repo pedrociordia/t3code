@@ -687,10 +687,13 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
-        yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
-          SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
-        );
+      if (caller !== undefined && !replaying && !result.resumed) {
+        const nested = yield* SpawnGroup.nestSpawnedThread(context.threads, thread.id, caller.id);
+        if (!nested)
+          yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
+            SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
+          );
+      }
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({

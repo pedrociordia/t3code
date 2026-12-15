@@ -502,45 +502,57 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
-  t3_thread_organize: writesThread((input) =>
-    Effect.gen(function* () {
-      const { threads, projection, caller } = yield* readThread(input.threadId);
-      const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
-      if (input.action === "settle") {
-        return yield* threads
-          .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
-          .pipe(Effect.mapError(dispatchFailure));
-      }
-      let command: OrchestrationV2Command;
-      switch (input.action) {
-        case "snooze":
-          command = {
-            ...common,
-            type: "thread.snooze",
-            snoozedUntil: input.snoozedUntil ?? INDEFINITE_SNOOZE_UNTIL,
-          };
-          break;
-        case "unsnooze":
-        case "unsettle":
-          command = { ...common, type: `thread.${input.action}`, reason: "user" };
-          break;
-        case "mark_unread":
-          command = { ...common, type: "thread.mark-unread" };
-          break;
-        case "pin": {
-          // Always send a key, as the client does: the reducer ignores it for a
-          // thread that is already pinned, and a projection read before this
-          // command can be stale if an unpin commits in between.
-          const orderKey = yield* topOfPinnedRunKey(threads);
-          command = { ...common, type: "thread.pin", ...(orderKey ? { orderKey } : {}) };
-          break;
+  t3_thread_organize: McpToolAccess.writesThreads(
+    (input) => [input.threadId, input.parentThreadId],
+    (input) =>
+      Effect.gen(function* () {
+        const { threads, projection, caller } = yield* readThread(input.threadId);
+        const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
+        if (input.action === "settle") {
+          return yield* threads
+            .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
+            .pipe(Effect.mapError(dispatchFailure));
         }
-        default:
-          command = { ...common, type: `thread.${input.action}` };
-      }
-      const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
-      return { sequence: result.sequence };
-    }),
+        let command: OrchestrationV2Command;
+        switch (input.action) {
+          case "snooze":
+            command = {
+              ...common,
+              type: "thread.snooze",
+              snoozedUntil: input.snoozedUntil ?? INDEFINITE_SNOOZE_UNTIL,
+            };
+            break;
+          case "unsnooze":
+          case "unsettle":
+            command = { ...common, type: `thread.${input.action}`, reason: "user" };
+            break;
+          case "mark_unread":
+            command = { ...common, type: "thread.mark-unread" };
+            break;
+          case "nest":
+            command = {
+              ...common,
+              type: "thread.nest.set",
+              parentThreadId: yield* required(input.parentThreadId, "parentThreadId"),
+            };
+            break;
+          case "unnest":
+            command = { ...common, type: "thread.nest.set", parentThreadId: null };
+            break;
+          case "pin": {
+            // Always send a key, as the client does: the reducer ignores it for a
+            // thread that is already pinned, and a projection read before this
+            // command can be stale if an unpin commits in between.
+            const orderKey = yield* topOfPinnedRunKey(threads);
+            command = { ...common, type: "thread.pin", ...(orderKey ? { orderKey } : {}) };
+            break;
+          }
+          default:
+            command = { ...common, type: `thread.${input.action}` };
+        }
+        const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+        return { sequence: result.sequence };
+      }),
   ),
   t3_thread_group: writesThread((input) =>
     Effect.gen(function* () {

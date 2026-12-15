@@ -26,6 +26,24 @@ export const joinSpawnGroup = (threads: Threads, threadId: ThreadId, group: Thre
   });
 
 /**
+ * Lists a thread this machine just launched under the thread that launched it. The command id is
+ * the thread's, so a retry nests it once, and never again after the user moves it. Succeeds with
+ * whether the thread is nested, so a launch can skip its group: a grouped row shows no nesting.
+ */
+export const nestSpawnedThread = (threads: Threads, threadId: ThreadId, parentId: ThreadId) =>
+  threads
+    .dispatch({
+      type: "thread.nest.set",
+      commandId: CommandId.make(`spawn-nest:${threadId}`),
+      threadId,
+      parentThreadId: parentId,
+    })
+    .pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+/**
  * The launches in flight for one parent. A launch enters before it reads the parent, so one that
  * still waits on its claim counts. The parent leaves a group made here only when the last launch
  * ends and no thread joined that group. A launch that succeeds beside one that fails keeps the

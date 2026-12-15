@@ -392,6 +392,14 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         });
         assert.equal(failureCode(result), "capability_denied", name);
       }
+      // Nor nest its own thread under one that is not its link's.
+      const nested = yield* call(laptop, "t3_thread_organize", {
+        threadId: ownLaunch,
+        action: "nest",
+        parentThreadId: users,
+      });
+      assert.equal(failureCode(nested), "capability_denied");
+      assert.notEqual((yield* projections.getThreadShell(ownLaunch))?.nestedUnderThreadId, users);
 
       // Nor scheduled tasks, which belong to no thread.
       assert.equal(
@@ -505,26 +513,50 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           group,
         });
 
-      // On: a launch puts the parent and the new thread in one group named after the parent.
+      // On: a launch lists the new thread under the parent instead of grouping it, since a
+      // grouped row shows no nesting.
       assert.isTrue((yield* offered(agent(true))).some((tool) => tool.name === "t3_thread_group"));
+      const nestOf = (threadId: ThreadId) =>
+        projections
+          .getThreadShell(threadId)
+          .pipe(Effect.map((shell) => shell?.nestedUnderThreadId ?? null));
       const retry = { clientRequestId: "first-worker" };
       const first = yield* launch(agent(true), "First worker", retry);
+      assert.equal(yield* nestOf(first), parent);
+      assert.equal(yield* groupOf(first), null);
+      assert.equal(yield* groupOf(parent), null);
+
+      // Nesting is not part of the Labs setting, but its retry still groups nothing.
+      assert.equal(yield* nestOf(ungrouped), parent);
+      assert.equal(yield* launch(agent(true), "Launched while off", offRetry), ungrouped);
+      assert.equal(yield* groupOf(ungrouped), null);
+      // A retry does not nest again a thread the user took out.
+      yield* orchestrator.dispatch({
+        type: "thread.nest.set",
+        commandId: CommandId.make("groups-test:unnest-first"),
+        threadId: first,
+        parentThreadId: null,
+      });
+      assert.equal(yield* launch(agent(true), "First worker", retry), first);
+      assert.equal(yield* nestOf(first), null);
+
+      // A launch that cannot nest groups as before: an ungrouped parent joins a group named
+      // after it, and later threads join that group.
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const groupLaunched = (threadId: ThreadId) =>
+        SpawnGroup.groupSpawnedThread(agent(true), threads, parent, (group) =>
+          SpawnGroup.joinSpawnGroup(threads, threadId, group),
+        );
+      yield* groupLaunched(first);
       const group = yield* groupOf(parent);
       assert.equal(group?.name, "Ship the importer");
       assert.deepEqual(yield* groupOf(first), group);
-      assert.deepEqual(yield* groupOf(yield* launch(agent(true), "Second worker")), group);
+      const second = yield* launch(agent(true), "Second worker");
+      yield* groupLaunched(second);
+      assert.deepEqual(yield* groupOf(second), group);
       assert.deepEqual((yield* listed(agent(true))).group, group);
-
-      // A retry groups nothing: not a thread launched while off, nor one the user took out.
-      assert.equal(yield* launch(agent(true), "Launched while off", offRetry), ungrouped);
-      assert.equal(yield* groupOf(ungrouped), null);
-      yield* setGroup(first, null);
-      assert.equal(yield* launch(agent(true), "First worker", retry), first);
-      assert.equal(yield* groupOf(first), null);
       const moved = { id: "moved", name: "Moved" };
       yield* setGroup(parent, moved);
-      assert.equal(yield* launch(agent(true), "First worker", retry), first);
-      assert.equal(yield* groupOf(first), null);
       // An agent sets the icon, and a rename that leaves it out keeps it.
       const icon = { kind: "lucide", name: "rocket", color: "violet" } as const;
       yield* call(agent(true), "t3_thread_group", { action: "group", group: { ...moved, icon } });
@@ -538,6 +570,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       yield* setGroup(parent, null);
       yield* setGroup(first, group);
       const later = yield* launch(agent(true), "Later worker");
+      yield* groupLaunched(later);
       const fresh = yield* groupOf(parent);
       assert.isNotNull(fresh);
       assert.notEqual(fresh?.id, group?.id);
@@ -546,10 +579,11 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
 
       // Launches that race from an ungrouped parent share one new group.
       yield* setGroup(parent, null);
-      const raced = yield* Effect.all(
-        [launch(agent(true), "Racing worker A"), launch(agent(true), "Racing worker B")],
-        { concurrency: "unbounded" },
-      );
+      const raced = [
+        yield* launch(agent(true), "Racing worker A"),
+        yield* launch(agent(true), "Racing worker B"),
+      ];
+      yield* Effect.forEach(raced, groupLaunched, { concurrency: "unbounded", discard: true });
       const shared = yield* groupOf(parent);
       assert.isNotNull(shared);
       assert.notEqual(shared?.id, fresh?.id);
@@ -557,7 +591,6 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.deepEqual(yield* groupOf(later), fresh);
 
       // A linked launch runs its group step once per launched thread, so its retry changes nothing.
-      const threads = yield* ThreadManagement.ThreadManagementService;
       let joins = 0;
       const linked = (join: Effect.Effect<void, string>) =>
         SpawnGroup.groupSpawnedThread(
@@ -592,6 +625,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       ).pipe(Effect.forkChild);
       yield* Deferred.await(asked);
       const beside = yield* launch(agent(true), "Worker beside a refusal");
+      yield* groupLaunched(beside);
       yield* Deferred.fail(refusal, "unsupported");
       yield* Fiber.join(refused);
       assert.isNotNull(yield* groupOf(parent));

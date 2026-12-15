@@ -155,6 +155,25 @@ export const DEFAULT_SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
 /** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
 export const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
 
+export const AccountRotationThresholdPercent = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 100 }),
+);
+const DEFAULT_ACCOUNT_ROTATION_THRESHOLD_PERCENT = 90;
+/**
+ * A turn on a listed instance whose usage reached the threshold starts on the next listed instance
+ * below it. Only instances that resume the same native sessions qualify, so no context is lost.
+ */
+export const AccountRotationSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  thresholdPercent: AccountRotationThresholdPercent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_ACCOUNT_ROTATION_THRESHOLD_PERCENT)),
+  ),
+  instanceIds: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+}).pipe(Schema.withDecodingDefault(Effect.succeed({})));
+export type AccountRotationSettings = typeof AccountRotationSettings.Type;
+
 export const MIN_GLASS_OPACITY = 40;
 export const MAX_GLASS_OPACITY = 100;
 export const GlassOpacity = Schema.Int.check(
@@ -1584,6 +1603,7 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountRotation: AccountRotationSettings,
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2331,6 +2351,13 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  accountRotation: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      thresholdPercent: Schema.optionalKey(AccountRotationThresholdPercent),
+      instanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+    }),
+  ),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),

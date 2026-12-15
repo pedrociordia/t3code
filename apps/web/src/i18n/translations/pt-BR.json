@@ -23589,5 +23589,16 @@
         "stopped": "Parou de pesquisar ferramentas do T3"
       }
     ]
-  ]
+  ],
+  "3199aa82d637cc13": "Alternar contas ao atingir um limite de uso",
+  "345de2e6e96d07a8": "Quando uma conta atinge o limite, o próximo turno passa para a próxima conta marcada. As conversas mantêm a sessão quando as contas compartilham uma pasta projects.",
+  "eead8fb1948e63ad": "Alternar neste percentual de uso",
+  "7c584358c71bcd11": "uso cota limite alternar próxima conta assinatura instância",
+  "9d7ea6677e439e95": "Contas, a primeira é usada primeiro",
+  "472f5518d891bf45": ["Incluir ", ["name"], " no rodízio"],
+  "f87d2d384e3b23b9": "Não foi possível mover o thread",
+  "a555c1dcec36c7b8": "Aninhar em",
+  "7d7ac887e18608c0": "Mover para o nível superior",
+  "8731711799fdeb5f": "Mostrar threads aninhados",
+  "7c485f9cded8b968": "Ocultar threads aninhados"
 }

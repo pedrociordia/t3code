@@ -231,6 +231,7 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
+import { AccountRotation } from "./AccountRotation.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -768,6 +769,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.group.set":
+    case "thread.nest.set":
     case "thread.tool-overrides.set":
     case "thread.visit":
     case "thread.mark-unread":
@@ -1922,6 +1924,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
+  const accountRotation = yield* AccountRotation;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
@@ -2004,6 +2007,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+
+  // The walk is bounded so a cycle written before this check, or a very deep chain, still ends.
+  const refuseNestingCycle = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.nest.set" }>,
+  ) {
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    let ancestorId = command.parentThreadId;
+    for (let depth = 0; ancestorId !== null && depth < 64; depth++) {
+      if (ancestorId === command.threadId)
+        return yield* reject("A thread cannot be nested under itself or one of its own threads.");
+      const ancestor = yield* projectionStore
+        .getThread(ancestorId)
+        .pipe(Effect.mapError(() => reject(`Thread ${ancestorId} was not found.`)));
+      if (depth === 0 && ancestor.deletedAt !== null)
+        return yield* reject(`Thread ${ancestorId} is deleted.`);
+      ancestorId = ancestor.nestedUnderThreadId ?? null;
+    }
+  });
 
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -2091,6 +2117,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (yield* probe.pipe(Effect.catchCause(() => Effect.succeed(true)))) return true;
     }
     return false;
+  });
+
+  // A buffered wake replays output only the live process holds, and a session with background
+  // work would refuse the switch, so neither moves the turn to another account.
+  const selectionForTurn = Effect.fn("Orchestrator.selectionForTurn")(function* (
+    projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "providerSessions" | "providerThreads"
+    >,
+    selection: ModelSelection,
+    message: Parameters<typeof isBufferedProviderNotification>[0],
+  ) {
+    if (isBufferedProviderNotification(message)) return selection;
+    const rotated = yield* accountRotation.selectionForTurn({
+      selection,
+      projectId: projection.thread.projectId,
+    });
+    if (rotated.instanceId === selection.instanceId) return rotated;
+    for (const session of projection.providerSessions) {
+      if (
+        session.providerInstanceId === selection.instanceId &&
+        session.status !== "stopped" &&
+        session.status !== "error" &&
+        (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+      ) {
+        return selection;
+      }
+    }
+    return rotated;
   });
 
   // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
@@ -2887,7 +2942,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const modelSelection =
+        queuedMessage === undefined
+          ? queuedRunModelSelection(projection, storedQueuedRun)
+          : yield* selectionForTurn(
+              projection,
+              queuedRunModelSelection(projection, storedQueuedRun),
+              queuedMessage,
+            );
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -4930,6 +4992,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pin.reorder"
           | "thread.tag.set"
           | "thread.group.set"
+          | "thread.nest.set"
           | "thread.tool-overrides.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
@@ -5054,6 +5117,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (sameThreadGroup(command.group, thread.group)) return;
+    }
+    if (command.type === "thread.nest.set") {
+      if ((thread.nestedUnderThreadId ?? null) === command.parentThreadId) return;
+      yield* refuseNestingCycle(command);
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -5776,6 +5843,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
+        case "thread.nest.set":
+          return { ...thread, nestedUnderThreadId: command.parentThreadId };
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -6329,6 +6398,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         // Like a tag, a group is organization and not activity. Older clients decode this event.
         case "thread.group.set":
+        case "thread.nest.set":
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
@@ -9416,6 +9486,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       return;
+    }
+    // Another account picked with this message is the user's choice for the turn.
+    if (
+      command.modelSelection === undefined ||
+      command.modelSelection.instanceId === projection.thread.modelSelection.instanceId
+    ) {
+      modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
     }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
@@ -18246,6 +18323,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.group.set":
+      case "thread.nest.set":
       case "thread.tool-overrides.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
@@ -18752,6 +18830,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // Nesting under the current parent changes nothing; a launch claims its command id this way.
+          command.type === "thread.nest.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -20089,6 +20169,7 @@ export const layer: Layer.Layer<
   | ProviderAdapterRegistryV2
   | ProviderSessionManagerV2
   | ProviderSwitchServiceV2
+  | AccountRotation
   | ProjectionStoreV2
   | RuntimePolicyV2
   | ServerSettings.ServerSettingsService
