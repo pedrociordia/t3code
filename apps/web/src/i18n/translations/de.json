@@ -6780,6 +6780,7 @@
   "62b66356b58cb841": "Pull Requests öffnen",
   "6e63446be265174c": "Issues öffnen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
+  "c4aa940192d2f449": "Büro öffnen",
   "c4a57796810f295b": "Workflows öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
@@ -8708,6 +8709,7 @@
   "3c857a9759c68dc6": "Wird neu erzeugt…",
   "a63790d180d14271": "Titel neu erzeugen",
   "9d28d58651b90271": "Als ungelesen markieren",
+  "1328efd7792c6753": "Büroplatz…",
   "37217296b2d03faf": "In ein Projekt verschieben…",
   "73b1134b02efda15": "Auf einem anderen Rechner fortsetzen…",
   "be9c6f9e4e9bd781": "In Projekt umwandeln",
@@ -9156,6 +9158,15 @@
   "ecdd89d2fc0f7e4b": "Der Entwurf hat neuen Inhalt.",
   "9c29ef19c4e54e24": "Bilddaten konnten nicht gelesen werden.",
   "8569960e816d2e9b": "Bild konnte nicht gelesen werden.",
+  "0e5cbd77a4b16f47": "Wähle ein Pokémon.",
+  "300f73abe292fad2": "Eine andere Abteilung nutzt die Familie dieses Pokémon.",
+  "61f5b7e5dcac68e2": "Eine andere Abteilung heißt schon so.",
+  "978793fdf4b72095": [
+    ["title"],
+    " hat diesen Platz bereits. Archiviere den Thread, um ihn freizugeben."
+  ],
+  "c130d66e099c299b": "Wähle eine Abteilung.",
+  "bf1c73cb96a358b6": "Beschreibe in wenigen Worten, was dieser Thread tun soll.",
   "c60e1bdea6022614": "Dieser Commit ist nicht im Arbeitsbereich des Threads",
   "a480b18658a30b68": "Link öffnen",
   "012159ac7b90ba7c": "Pull-Request-Link kann nicht geöffnet werden",
@@ -11640,6 +11651,9 @@
   "bae08e8a0a01c39a": "Sende eine Nachricht, bevor du Feedback gibst.",
   "7d90f8c7db46c3e9": "Wähle zuerst ein Projekt",
   "b9d6cc05ed639b3c": "Dieser Entwurf verweist nicht mehr auf ein verfügbares Projekt.",
+  "266486c45bf4d6f3": "Wähle ein Modell",
+  "5bfd2fc7abe50367": "Ein Büroplatz fasst nur einen Thread und kann nicht an mehrere Modelle gehen.",
+  "5c9d74c7b1522e8b": "Anderen Platz wählen",
   "6526628c1a28d2a6": "Der Entwurf hat sich während der Vorbereitung dieser Nachricht geändert. Prüfe ihn und sende erneut.",
   "513b28420718a6d7": "Wähle einen Basis-Branch, bevor du im Modus „Neuer Worktree“ sendest.",
   "6a9c2e98a1163321": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Senden.",
@@ -13183,6 +13197,20 @@
   "c437138069a08cb9": "Dieses Bild ist zu groß oder hat keine verwendbaren Abmessungen. Speichere es stattdessen.",
   "4f4ef19ac038646d": "Bilder können in diesem Browser nicht kopiert werden.",
   "d884ad0270324bcf": "Das Bild konnte nicht in PNG umgewandelt werden.",
+  "eb77d0cad76a17fa": "Dieser Platz ist besetzt",
+  "b725d5af5e6ac805": "Mitarbeiter",
+  "e546eee0528febf1": "Leitung",
+  "0173374825f7cb83": "Neue Abteilung",
+  "1de74db2dc12bf1e": "Wo dieser Thread sitzt",
+  "8536c096408c9e01": "Ändern",
+  "78c4b80d4cb38ae7": "Büro verlassen",
+  "f0556fdecb768074": "Einfacher Chat",
+  "ddda7582453d4ddd": ["Abteilung ", ["department"], " entfernen?"],
+  "2b453a8d1d931e09": "Abteilung bearbeiten",
+  "0fee761c4229dae7": "Neue Threads erhalten das gewählte Pokémon. Alles andere gilt hier sofort für alle.",
+  "1ada3b6ce327442e": "Archiviere oder verschiebe zuerst die Threads, um diese Abteilung zu entfernen.",
+  "cc228adcf59dec75": "Abteilung entfernen",
+  "a725c6cb9592c008": "Name der Abteilung",
   "4c55f95d7bf70897": "Einstellungen konnten nicht gelesen werden",
   "a88b5d1676f9a308": "Verbindung wird noch hergestellt",
   "a57764994115b134": "Deine gespeicherten Einstellungen konnten nicht geladen werden.",
@@ -13741,7 +13769,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15313,7 +15351,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15342,10 +15387,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16041,7 +16100,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -21490,9 +21558,11 @@
   "a294d1740aa48375": "Tastenkürzel drücken…",
   "9648647691fbd9e4": "Tastenkürzel ändern",
   "5d79960ab601b701": "Tastenkürzel wählen",
+  "4e92a505e4f90efa": ["Büro: ", ["working"], " arbeiten, ", ["waiting"], " warten auf dich"],
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "0cd489026943cd59": "PolarDex-Startseite",
+  "6d8c1a8a7407c7a3": "Büro",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21602,6 +21672,19 @@
   "f2c2d92538d121a6": "Fehlgeschlagen",
   "615d2fdc0a93bb24": "Aufgeweckt",
   "3289313a9cc92802": "Fertig",
+  "5bec36d80cec38b4": "im Büro",
+  "ec2b8d2d0393a5f8": "im Raum",
+  "c3dc6b9f921ccd99": "arbeiten",
+  "3f84e68b35dd823f": "warten auf dich",
+  "2c86182492581d4b": "Abteilungen",
+  "98dcbd6627771439": [["count"], " warten auf dich"],
+  "2f1728fdb4542da4": "Alle frei",
+  "0a56d7ab4bd6a624": "Leer",
+  "f34947a285db637e": "Füge ein Projekt hinzu, bevor du das Büro öffnest",
+  "36a1f9b23617f5bc": [["department"], " bearbeiten"],
+  "582a2adcd4acbccf": "Noch leitet niemand diese Abteilung",
+  "f5fb3be79caef47d": "Neuer Mitarbeiter",
+  "e6212321d7589d97": "Büro-Pfad",
   "915c92ecde05b381": "Ausstehend",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
@@ -22857,6 +22940,37 @@
   "4963c6955bddfb92": "Thread wird geladen…",
   "11dd359b78813cb2": "Workflows-Breadcrumb",
   "6dee991a67aeabcf": "Umgebung",
+  "54b0ce32b7dca0c9": "Büro wird geladen",
+  "73876dc2f952365c": "Zentrale",
+  "c1d6cc78d891de96": "Koordiniert alle Leitungen",
+  "5d8145873376569f": "Büro",
+  "02f96a6e2942978d": "Neue Abteilung",
+  "ba09160151cf82e3": "Hier gibt es noch kein Büro",
+  "cae8359f4fa4dcdd": "Verbinde dich mit einem Computer mit dieser Version, um sein Büro zu sehen.",
+  "375f417ca9e21dd9": "Platz konnte nicht geändert werden",
+  "6b487f8d59a59275": "Erledigt eine Aufgabe für eine Abteilung",
+  "81752b7116a10f10": "Abteilungsleitung",
+  "ab98a0812506ab64": "Leitet eine Abteilung und ihre Mitarbeiter",
+  "2a5a333b52b684a6": "Jede Abteilung hat eine",
+  "a8fe360a6b66d4f5": "Erstellt sie und startet ihre Leitung",
+  "1b3d19c0ec4d6c71": "Büroleitung",
+  "863d697d9dd2d077": "Das Büro hat bereits eine",
+  "27a4258e6cf6d23f": "Einfacher Chat",
+  "20fb52cca6c04ea4": "Bleibt außerhalb des Büros",
+  "d40f9ba0c08f4c51": "Platz",
+  "3890f6880b176409": "Was er tun soll",
+  "14aa109709166131": "Kunde (optional)",
+  "441a0d1adc938ab0": "Abteilung",
+  "d5f849fec377b450": "Pokémon",
+  "95d5260332e48df0": "Berichtet an dich",
+  "ddd07f4c680a4d24": ["Berichtet an ", ["title"]],
+  "4a1aad014a3f0c20": "Abteilung erstellen",
+  "28cb4106ee72674a": "Diesen Platz nehmen",
+  "fb8dbce5c54ca4bb": "Platz wählen",
+  "ac1851b2edba23c9": "Platz ändern",
+  "272fbab6db3b3f72": "Der Platz bestimmt Name, Porträt, Anweisungen und Skills des Threads.",
+  "5a7153620d69686a": "Pokémon suchen",
+  "3fad82ba809d71e9": "Kein Pokémon gefunden",
   "1cc2901cea59419c": "Anzeige der Workflows",
   "5a91caa9e89d9378": "Definitionen",
   "97c2f81dfd3f97c7": "Workflows sind aus",
@@ -23579,6 +23693,12 @@
   "a20c235845dc6f7e": "Ideen und Status",
   "f98a3eced4876b0c": "Freizeit und Leben",
   "99787fcc8906b220": "Emoji",
+  "5a42afbd6757501c": "Mitarbeiter",
+  "0751aa1ea17fb677": "Was sie macht",
+  "c079975528cc42d3": "Ihre Threads erhalten das mit jeder Nachricht.",
+  "8b3a0790c35be9c2": "Skills, einer pro Zeile",
+  "973be14f9a8028b7": ["Nr. ", ["number"]],
+  "1a1b1540ab4890a7": "Frei",
   "9f218771174cc38d": "Monogramm",
   "d181b3bad4079daa": [
     [

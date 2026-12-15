@@ -6713,6 +6713,7 @@
   "62b66356b58cb841": "Abrir pull requests",
   "6e63446be265174c": "Abrir issues",
   "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
+  "c4aa940192d2f449": "Abrir o escritório",
   "c4a57796810f295b": "Abrir workflows",
   "cb786d50180baabf": "Abrir uso",
   "43bf8f748f083289": "Focar a próxima área do workspace",
@@ -8416,7 +8417,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8425,7 +8430,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8677,6 +8686,7 @@
   "3c857a9759c68dc6": "Gerando novamente…",
   "a63790d180d14271": "Gerar título novamente",
   "9d28d58651b90271": "Marcar como não lida",
+  "1328efd7792c6753": "Lugar no escritório…",
   "37217296b2d03faf": "Mover para projeto…",
   "73b1134b02efda15": "Continuar em outra máquina…",
   "be9c6f9e4e9bd781": "Transformar em projeto",
@@ -9101,6 +9111,12 @@
   "ecdd89d2fc0f7e4b": "O rascunho tem conteúdo novo.",
   "9c29ef19c4e54e24": "Não foi possível ler os dados da imagem.",
   "8569960e816d2e9b": "Falha ao ler a imagem.",
+  "0e5cbd77a4b16f47": "Escolha um Pokémon.",
+  "300f73abe292fad2": "Outro departamento usa a família desse Pokémon.",
+  "61f5b7e5dcac68e2": "Outro departamento tem esse nome.",
+  "978793fdf4b72095": [["title"], " já ocupa esse lugar. Arquive-o para liberar."],
+  "c130d66e099c299b": "Escolha um departamento.",
+  "bf1c73cb96a358b6": "Diga em poucas palavras o que esta conversa vai fazer.",
   "c60e1bdea6022614": "Este commit não está no workspace da thread",
   "a480b18658a30b68": "Abrir link",
   "012159ac7b90ba7c": "Não foi possível abrir o link do pull request",
@@ -11543,6 +11559,9 @@
   "bae08e8a0a01c39a": "Envie uma mensagem antes de enviar feedback.",
   "7d90f8c7db46c3e9": "Escolha um projeto primeiro",
   "b9d6cc05ed639b3c": "Este rascunho não aponta mais para um projeto disponível.",
+  "266486c45bf4d6f3": "Escolha um só modelo",
+  "5bfd2fc7abe50367": "Um lugar no escritório é de uma só conversa, então não pode ir para vários modelos.",
+  "5c9d74c7b1522e8b": "Escolher outro lugar",
   "6526628c1a28d2a6": "O rascunho mudou enquanto esta mensagem era preparada. Revise e envie novamente.",
   "513b28420718a6d7": "Selecione um branch base antes de enviar no modo Novo worktree.",
   "6a9c2e98a1163321": "Tente novamente ou remova os uploads com falha antes de enviar.",
@@ -13082,6 +13101,20 @@
   "c437138069a08cb9": "Esta imagem é grande demais ou não tem dimensões utilizáveis. Tente salvá-la.",
   "4f4ef19ac038646d": "Não é possível copiar imagens neste navegador.",
   "d884ad0270324bcf": "Não foi possível converter a imagem para PNG.",
+  "eb77d0cad76a17fa": "Esse lugar está ocupado",
+  "b725d5af5e6ac805": "Trabalhador",
+  "e546eee0528febf1": "Diretor",
+  "0173374825f7cb83": "Novo departamento",
+  "1de74db2dc12bf1e": "Onde esta conversa fica",
+  "8536c096408c9e01": "Alterar",
+  "78c4b80d4cb38ae7": "Sair do escritório",
+  "f0556fdecb768074": "Chat avulso",
+  "ddda7582453d4ddd": ["Remover o departamento ", ["department"], "?"],
+  "2b453a8d1d931e09": "Editar departamento",
+  "0fee761c4229dae7": "As novas conversas usam o Pokémon escolhido. O resto vale para todos na hora.",
+  "1ada3b6ce327442e": "Para remover este departamento, arquive ou mova antes as conversas.",
+  "cc228adcf59dec75": "Remover departamento",
+  "a725c6cb9592c008": "Nome do departamento",
   "4c55f95d7bf70897": "Não foi possível ler as configurações",
   "a88b5d1676f9a308": "Ainda conectando",
   "a57764994115b134": "Não foi possível carregar suas configurações salvas.",
@@ -13630,7 +13663,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15282,7 +15325,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15315,10 +15365,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16007,7 +16071,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -21426,9 +21499,17 @@
   "a294d1740aa48375": "Pressione o atalho…",
   "9648647691fbd9e4": "Alterar atalho",
   "5d79960ab601b701": "Escolher atalho",
+  "4e92a505e4f90efa": [
+    "Escritório: ",
+    ["working"],
+    " trabalhando, ",
+    ["waiting"],
+    " esperando você"
+  ],
   "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
-  "18600b36873c0a35": "Início do T3 Code",
+  "0cd489026943cd59": "Início do PolarDex",
+  "6d8c1a8a7407c7a3": "Escritório",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21538,6 +21619,19 @@
   "f2c2d92538d121a6": "Falhou",
   "615d2fdc0a93bb24": "Despertou",
   "3289313a9cc92802": "Pronta",
+  "5bec36d80cec38b4": "no escritório",
+  "ec2b8d2d0393a5f8": "na sala",
+  "c3dc6b9f921ccd99": "trabalhando",
+  "3f84e68b35dd823f": "esperando você",
+  "2c86182492581d4b": "Departamentos",
+  "98dcbd6627771439": [["count"], " esperando você"],
+  "2f1728fdb4542da4": "Todos livres",
+  "0a56d7ab4bd6a624": "Vazio",
+  "f34947a285db637e": "Adicione um projeto antes de abrir o escritório",
+  "36a1f9b23617f5bc": ["Editar ", ["department"]],
+  "582a2adcd4acbccf": "Ninguém dirige este departamento ainda",
+  "f5fb3be79caef47d": "Novo trabalhador",
+  "e6212321d7589d97": "Caminho do escritório",
   "915c92ecde05b381": "Pendente",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
@@ -22793,6 +22887,37 @@
   "4963c6955bddfb92": "Carregando a thread…",
   "11dd359b78813cb2": "Trilha de navegação de workflows",
   "6dee991a67aeabcf": "Ambiente",
+  "54b0ce32b7dca0c9": "Carregando o escritório",
+  "73876dc2f952365c": "Direção",
+  "c1d6cc78d891de96": "Coordena todos os diretores",
+  "5d8145873376569f": "Escritório",
+  "02f96a6e2942978d": "Novo departamento",
+  "ba09160151cf82e3": "Ainda não há escritório aqui",
+  "cae8359f4fa4dcdd": "Conecte-se a um computador com esta versão para ver o escritório dele.",
+  "375f417ca9e21dd9": "Não foi possível mudar o lugar",
+  "6b487f8d59a59275": "Faz um trabalho para um departamento",
+  "81752b7116a10f10": "Diretor de departamento",
+  "ab98a0812506ab64": "Dirige um departamento e seus trabalhadores",
+  "2a5a333b52b684a6": "Todos os departamentos já têm um",
+  "a8fe360a6b66d4f5": "Cria e inicia o diretor",
+  "1b3d19c0ec4d6c71": "Líder do escritório",
+  "863d697d9dd2d077": "O escritório já tem um",
+  "27a4258e6cf6d23f": "Chat avulso",
+  "20fb52cca6c04ea4": "Fica fora do escritório",
+  "d40f9ba0c08f4c51": "Lugar",
+  "3890f6880b176409": "O que vai fazer",
+  "14aa109709166131": "Cliente (opcional)",
+  "441a0d1adc938ab0": "Departamento",
+  "d5f849fec377b450": "Pokémon",
+  "95d5260332e48df0": "Responde a você",
+  "ddd07f4c680a4d24": ["Responde a ", ["title"]],
+  "4a1aad014a3f0c20": "Criar departamento",
+  "28cb4106ee72674a": "Usar este lugar",
+  "fb8dbce5c54ca4bb": "Escolher um lugar",
+  "ac1851b2edba23c9": "Mudar de lugar",
+  "272fbab6db3b3f72": "O lugar define o nome, o retrato, as instruções e as skills da conversa.",
+  "5a7153620d69686a": "Buscar Pokémon",
+  "3fad82ba809d71e9": "Nenhum Pokémon encontrado",
   "1cc2901cea59419c": "Como mostrar workflows",
   "5a91caa9e89d9378": "Definições",
   "97c2f81dfd3f97c7": "Os workflows estão desativados",
@@ -23517,6 +23642,12 @@
   "a20c235845dc6f7e": "Ideias e status",
   "f98a3eced4876b0c": "Lazer e vida",
   "99787fcc8906b220": "Emoji",
+  "5a42afbd6757501c": "Trabalhadores",
+  "0751aa1ea17fb677": "O que faz",
+  "c079975528cc42d3": "As conversas dele recebem isto a cada mensagem.",
+  "8b3a0790c35be9c2": "Skills, uma por linha",
+  "973be14f9a8028b7": ["N.º ", ["number"]],
+  "1a1b1540ab4890a7": "Livre",
   "9f218771174cc38d": "Monograma",
   "d181b3bad4079daa": [
     [

@@ -7441,6 +7441,7 @@
   "62b66356b58cb841": "Otwórz pull requesty",
   "6e63446be265174c": "Otwórz zgłoszenia",
   "c239ef746faef305": "Użyj T3 Code w innej aplikacji (MCP)",
+  "c4aa940192d2f449": "Otwórz biuro",
   "c4a57796810f295b": "Otwórz przepływy pracy",
   "cb786d50180baabf": "Otwórz użycie",
   "43bf8f748f083289": "Przejdź do następnego obszaru workspace",
@@ -9280,7 +9281,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9289,7 +9294,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9298,7 +9307,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9307,7 +9320,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -9571,6 +9588,7 @@
   "3c857a9759c68dc6": "Ponowne generowanie…",
   "a63790d180d14271": "Wygeneruj ponownie tytuł",
   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
+  "1328efd7792c6753": "Miejsce w biurze…",
   "37217296b2d03faf": "Przenieś do projektu…",
   "73b1134b02efda15": "Kontynuuj na innym komputerze…",
   "be9c6f9e4e9bd781": "Przekształć w projekt",
@@ -10031,6 +10049,12 @@
   "ecdd89d2fc0f7e4b": "Szkic ma nową treść.",
   "9c29ef19c4e54e24": "Nie udało się odczytać danych obrazu.",
   "8569960e816d2e9b": "Nie udało się odczytać obrazu.",
+  "0e5cbd77a4b16f47": "Wybierz Pokémona.",
+  "300f73abe292fad2": "Inny dział używa rodziny tego Pokémona.",
+  "61f5b7e5dcac68e2": "Inny dział ma już tę nazwę.",
+  "978793fdf4b72095": [["title"], " zajmuje już to miejsce. Zarchiwizuj wątek, aby je zwolnić."],
+  "c130d66e099c299b": "Wybierz dział.",
+  "bf1c73cb96a358b6": "Napisz w kilku słowach, co zrobi ten wątek.",
   "c60e1bdea6022614": "Ten commit nie znajduje się w obszarze roboczym wątku",
   "a480b18658a30b68": "Otwórz link",
   "012159ac7b90ba7c": "Nie można otworzyć linku pull requesta",
@@ -12557,6 +12581,9 @@
   "bae08e8a0a01c39a": "Wyślij wiadomość przed przesłaniem opinii.",
   "7d90f8c7db46c3e9": "Najpierw wybierz projekt",
   "b9d6cc05ed639b3c": "Ta wersja robocza nie wskazuje już dostępnego projektu.",
+  "266486c45bf4d6f3": "Wybierz jeden model",
+  "5bfd2fc7abe50367": "Miejsce w biurze mieści jeden wątek, więc nie można go wysłać do kilku modeli.",
+  "5c9d74c7b1522e8b": "Wybierz inne miejsce",
   "6526628c1a28d2a6": "Wersja robocza zmieniła się podczas przygotowywania tej wiadomości. Przejrzyj ją i wyślij ponownie.",
   "513b28420718a6d7": "Wybierz gałąź bazową przed wysłaniem w trybie nowego worktree.",
   "6a9c2e98a1163321": "Ponów albo usuń nieudane przesyłania przed wysłaniem.",
@@ -14147,6 +14174,20 @@
   "c437138069a08cb9": "Ten obraz jest zbyt duży lub nie ma użytecznych wymiarów. Spróbuj go zapisać.",
   "4f4ef19ac038646d": "Kopiowanie obrazów jest niedostępne w tej przeglądarce.",
   "d884ad0270324bcf": "Nie udało się przekonwertować obrazu na PNG.",
+  "eb77d0cad76a17fa": "To miejsce jest zajęte",
+  "b725d5af5e6ac805": "Pracownik",
+  "e546eee0528febf1": "Dyrektor",
+  "0173374825f7cb83": "Nowy dział",
+  "1de74db2dc12bf1e": "Gdzie siedzi ten wątek",
+  "8536c096408c9e01": "Zmień",
+  "78c4b80d4cb38ae7": "Opuść biuro",
+  "f0556fdecb768074": "Zwykły czat",
+  "ddda7582453d4ddd": ["Usunąć dział ", ["department"], "?"],
+  "2b453a8d1d931e09": "Edytuj dział",
+  "0fee761c4229dae7": "Nowe wątki dostaną wybranego Pokémona. Pozostałe zmiany od razu obejmą wszystkich.",
+  "1ada3b6ce327442e": "Aby usunąć ten dział, najpierw zarchiwizuj lub przenieś jego wątki.",
+  "cc228adcf59dec75": "Usuń dział",
+  "a725c6cb9592c008": "Nazwa działu",
   "4c55f95d7bf70897": "Nie udało się odczytać ustawień",
   "a88b5d1676f9a308": "Nadal trwa łączenie",
   "a57764994115b134": "Nie udało się wczytać zapisanych ustawień.",
@@ -14734,7 +14775,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16580,7 +16631,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17355,7 +17413,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -22968,9 +23031,11 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "4e92a505e4f90efa": ["Biuro: pracuje ", ["working"], ", czeka na ciebie ", ["waiting"]],
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
-  "18600b36873c0a35": "Strona główna T3 Code",
+  "0cd489026943cd59": "Strona główna PolarDex",
+  "6d8c1a8a7407c7a3": "Biuro",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23128,6 +23193,19 @@
   "f2c2d92538d121a6": "Niepowodzenie",
   "615d2fdc0a93bb24": "Obudzony",
   "3289313a9cc92802": "Gotowe",
+  "5bec36d80cec38b4": "w biurze",
+  "ec2b8d2d0393a5f8": "w pokoju",
+  "c3dc6b9f921ccd99": "pracuje",
+  "3f84e68b35dd823f": "czeka na ciebie",
+  "2c86182492581d4b": "Działy",
+  "98dcbd6627771439": ["Czeka na ciebie: ", ["count"]],
+  "2f1728fdb4542da4": "Wszyscy wolni",
+  "0a56d7ab4bd6a624": "Pusto",
+  "f34947a285db637e": "Dodaj projekt, zanim otworzysz biuro",
+  "36a1f9b23617f5bc": ["Edytuj: ", ["department"]],
+  "582a2adcd4acbccf": "Nikt jeszcze nie kieruje tym działem",
+  "f5fb3be79caef47d": "Nowy pracownik",
+  "e6212321d7589d97": "Ścieżka biura",
   "915c92ecde05b381": "Oczekujące",
   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
@@ -24455,6 +24533,37 @@
   "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",
   "6dee991a67aeabcf": "Środowisko",
+  "54b0ce32b7dca0c9": "Wczytywanie biura",
+  "73876dc2f952365c": "Centrala",
+  "c1d6cc78d891de96": "Koordynuje wszystkich dyrektorów",
+  "5d8145873376569f": "Biuro",
+  "02f96a6e2942978d": "Nowy dział",
+  "ba09160151cf82e3": "Nie ma tu jeszcze biura",
+  "cae8359f4fa4dcdd": "Połącz się z komputerem z tą wersją, aby zobaczyć jego biuro.",
+  "375f417ca9e21dd9": "Nie udało się zmienić miejsca",
+  "6b487f8d59a59275": "Wykonuje jedno zadanie dla działu",
+  "81752b7116a10f10": "Dyrektor działu",
+  "ab98a0812506ab64": "Kieruje działem i jego pracownikami",
+  "2a5a333b52b684a6": "Każdy dział już ma dyrektora",
+  "a8fe360a6b66d4f5": "Tworzy dział i uruchamia jego dyrektora",
+  "1b3d19c0ec4d6c71": "Szef biura",
+  "863d697d9dd2d077": "Biuro już go ma",
+  "27a4258e6cf6d23f": "Zwykły czat",
+  "20fb52cca6c04ea4": "Pozostaje poza biurem",
+  "d40f9ba0c08f4c51": "Miejsce",
+  "3890f6880b176409": "Co zrobi",
+  "14aa109709166131": "Klient (opcjonalnie)",
+  "441a0d1adc938ab0": "Dział",
+  "d5f849fec377b450": "Pokémon",
+  "95d5260332e48df0": "Odpowiada przed tobą",
+  "ddd07f4c680a4d24": ["Odpowiada przed: ", ["title"]],
+  "4a1aad014a3f0c20": "Utwórz dział",
+  "28cb4106ee72674a": "Zajmij to miejsce",
+  "fb8dbce5c54ca4bb": "Wybierz miejsce",
+  "ac1851b2edba23c9": "Zmień miejsce",
+  "272fbab6db3b3f72": "Miejsce określa nazwę, portret, instrukcje i umiejętności wątku.",
+  "5a7153620d69686a": "Szukaj Pokémona",
+  "3fad82ba809d71e9": "Nie znaleziono Pokémona",
   "1cc2901cea59419c": "Sposób wyświetlania workflowów",
   "5a91caa9e89d9378": "Definicje",
   "97c2f81dfd3f97c7": "Workflowy są wyłączone",
@@ -25189,6 +25298,12 @@
   "a20c235845dc6f7e": "Pomysły i status",
   "f98a3eced4876b0c": "Rozrywka i życie",
   "99787fcc8906b220": "Emoji",
+  "5a42afbd6757501c": "Pracownicy",
+  "0751aa1ea17fb677": "Czym się zajmuje",
+  "c079975528cc42d3": "Wątki działu dostają to z każdą wiadomością.",
+  "8b3a0790c35be9c2": "Umiejętności, po jednej w wierszu",
+  "973be14f9a8028b7": ["Nr ", ["number"]],
+  "1a1b1540ab4890a7": "Wolny",
   "9f218771174cc38d": "Monogram",
   "d181b3bad4079daa": [
     [

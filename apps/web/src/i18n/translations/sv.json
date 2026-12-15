@@ -6650,6 +6650,7 @@
   "62b66356b58cb841": "Öppna pull requests",
   "6e63446be265174c": "Öppna ärenden",
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
+  "c4aa940192d2f449": "Öppna kontoret",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
@@ -8322,7 +8323,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8331,7 +8336,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8595,6 +8604,7 @@
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",
   "9d28d58651b90271": "Markera som oläst",
+  "1328efd7792c6753": "Kontorsplats…",
   "37217296b2d03faf": "Flytta till projekt…",
   "73b1134b02efda15": "Fortsätt på en annan dator…",
   "be9c6f9e4e9bd781": "Gör om till projekt",
@@ -9017,6 +9027,12 @@
   "ecdd89d2fc0f7e4b": "Utkastet har nytt innehåll.",
   "9c29ef19c4e54e24": "Kunde inte läsa bilddata.",
   "8569960e816d2e9b": "Det gick inte att läsa bilden.",
+  "0e5cbd77a4b16f47": "Välj en Pokémon.",
+  "300f73abe292fad2": "En annan avdelning använder den Pokémonens familj.",
+  "61f5b7e5dcac68e2": "En annan avdelning har det namnet.",
+  "978793fdf4b72095": [["title"], " har redan den platsen. Arkivera tråden för att frigöra den."],
+  "c130d66e099c299b": "Välj en avdelning.",
+  "bf1c73cb96a358b6": "Beskriv med några ord vad tråden ska göra.",
   "c60e1bdea6022614": "Den här commiten finns inte i trådens arbetsyta",
   "a480b18658a30b68": "Öppna länk",
   "012159ac7b90ba7c": "Det gick inte att öppna länken till pull requesten",
@@ -11467,6 +11483,9 @@
   "bae08e8a0a01c39a": "Skicka ett meddelande innan du skickar feedback.",
   "7d90f8c7db46c3e9": "Välj ett projekt först",
   "b9d6cc05ed639b3c": "Det här utkastet pekar inte längre på ett tillgängligt projekt.",
+  "266486c45bf4d6f3": "Välj en modell",
+  "5bfd2fc7abe50367": "En kontorsplats rymmer en tråd och kan inte skickas till flera modeller.",
+  "5c9d74c7b1522e8b": "Välj en annan plats",
   "6526628c1a28d2a6": "Utkastet ändrades medan meddelandet förbereddes. Granska det och skicka igen.",
   "513b28420718a6d7": "Välj en basgren innan du skickar i läget Ny worktree.",
   "6a9c2e98a1163321": "Försök igen eller ta bort misslyckade uppladdningar innan du skickar.",
@@ -12987,6 +13006,20 @@
   "c437138069a08cb9": "Den här bilden är för stor eller saknar användbara mått. Försök spara den i stället.",
   "4f4ef19ac038646d": "Det går inte att kopiera bilder i den här webbläsaren.",
   "d884ad0270324bcf": "Bilden kunde inte konverteras till PNG.",
+  "eb77d0cad76a17fa": "Platsen är upptagen",
+  "b725d5af5e6ac805": "Medarbetare",
+  "e546eee0528febf1": "Chef",
+  "0173374825f7cb83": "Ny avdelning",
+  "1de74db2dc12bf1e": "Var tråden sitter",
+  "8536c096408c9e01": "Ändra",
+  "78c4b80d4cb38ae7": "Lämna kontoret",
+  "f0556fdecb768074": "Vanlig chatt",
+  "ddda7582453d4ddd": ["Ta bort avdelningen ", ["department"], "?"],
+  "2b453a8d1d931e09": "Redigera avdelning",
+  "0fee761c4229dae7": "Nya trådar får den Pokémon du väljer. Resten gäller alla här direkt.",
+  "1ada3b6ce327442e": "Arkivera eller flytta trådarna innan du tar bort avdelningen.",
+  "cc228adcf59dec75": "Ta bort avdelning",
+  "a725c6cb9592c008": "Avdelningens namn",
   "4c55f95d7bf70897": "Kunde inte läsa inställningarna",
   "a88b5d1676f9a308": "Ansluter fortfarande",
   "a57764994115b134": "Dina sparade inställningar kunde inte läsas in.",
@@ -13528,7 +13561,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15179,7 +15222,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15211,10 +15261,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -15892,7 +15956,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -21294,9 +21367,11 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "4e92a505e4f90efa": ["Kontoret: ", ["working"], " arbetar, ", ["waiting"], " väntar på dig"],
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
-  "18600b36873c0a35": "T3 Code start",
+  "0cd489026943cd59": "PolarDex startsida",
+  "6d8c1a8a7407c7a3": "Kontoret",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21405,6 +21480,19 @@
   "f2c2d92538d121a6": "Misslyckades",
   "615d2fdc0a93bb24": "Väckt",
   "3289313a9cc92802": "Klar",
+  "5bec36d80cec38b4": "på kontoret",
+  "ec2b8d2d0393a5f8": "i rummet",
+  "c3dc6b9f921ccd99": "arbetar",
+  "3f84e68b35dd823f": "väntar på dig",
+  "2c86182492581d4b": "Avdelningar",
+  "98dcbd6627771439": [["count"], " väntar på dig"],
+  "2f1728fdb4542da4": "Alla lediga",
+  "0a56d7ab4bd6a624": "Tomt",
+  "f34947a285db637e": "Lägg till ett projekt innan du öppnar kontoret",
+  "36a1f9b23617f5bc": ["Redigera ", ["department"]],
+  "582a2adcd4acbccf": "Ingen leder avdelningen än",
+  "f5fb3be79caef47d": "Ny medarbetare",
+  "e6212321d7589d97": "Kontorets sökväg",
   "915c92ecde05b381": "Väntar",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
@@ -22626,6 +22714,37 @@
   "4963c6955bddfb92": "Läser in tråden…",
   "11dd359b78813cb2": "Brödsmulor för arbetsflöden",
   "6dee991a67aeabcf": "Miljö",
+  "54b0ce32b7dca0c9": "Läser in kontoret",
+  "73876dc2f952365c": "Ledning",
+  "c1d6cc78d891de96": "Samordnar alla chefer",
+  "5d8145873376569f": "Kontoret",
+  "02f96a6e2942978d": "Ny avdelning",
+  "ba09160151cf82e3": "Inget kontor här än",
+  "cae8359f4fa4dcdd": "Anslut till en dator med den här versionen för att se dess kontor.",
+  "375f417ca9e21dd9": "Det gick inte att ändra platsen",
+  "6b487f8d59a59275": "Gör ett jobb åt en avdelning",
+  "81752b7116a10f10": "Avdelningschef",
+  "ab98a0812506ab64": "Leder en avdelning och dess medarbetare",
+  "2a5a333b52b684a6": "Alla avdelningar har redan en",
+  "a8fe360a6b66d4f5": "Skapar den och startar dess chef",
+  "1b3d19c0ec4d6c71": "Kontorsledare",
+  "863d697d9dd2d077": "Kontoret har redan en",
+  "27a4258e6cf6d23f": "Vanlig chatt",
+  "20fb52cca6c04ea4": "Stannar utanför kontoret",
+  "d40f9ba0c08f4c51": "Plats",
+  "3890f6880b176409": "Vad den ska göra",
+  "14aa109709166131": "Kund (valfritt)",
+  "441a0d1adc938ab0": "Avdelning",
+  "d5f849fec377b450": "Pokémon",
+  "95d5260332e48df0": "Svarar inför dig",
+  "ddd07f4c680a4d24": ["Svarar inför ", ["title"]],
+  "4a1aad014a3f0c20": "Skapa avdelning",
+  "28cb4106ee72674a": "Använd platsen",
+  "fb8dbce5c54ca4bb": "Välj en plats",
+  "ac1851b2edba23c9": "Byt plats",
+  "272fbab6db3b3f72": "Platsen avgör trådens namn, porträtt, instruktioner och skills.",
+  "5a7153620d69686a": "Sök Pokémon",
+  "3fad82ba809d71e9": "Ingen Pokémon hittades",
   "1cc2901cea59419c": "Visning av arbetsflöden",
   "5a91caa9e89d9378": "Definitioner",
   "97c2f81dfd3f97c7": "Arbetsflöden är avstängda",
@@ -23345,6 +23464,12 @@
   "a20c235845dc6f7e": "Idéer och status",
   "f98a3eced4876b0c": "Fritid och liv",
   "99787fcc8906b220": "Emoji",
+  "5a42afbd6757501c": "Medarbetare",
+  "0751aa1ea17fb677": "Vad den gör",
+  "c079975528cc42d3": "Avdelningens trådar får detta med varje meddelande.",
+  "8b3a0790c35be9c2": "Skills, en per rad",
+  "973be14f9a8028b7": ["Nr ", ["number"]],
+  "1a1b1540ab4890a7": "Ledig",
   "9f218771174cc38d": "Monogram",
   "d181b3bad4079daa": [
     [

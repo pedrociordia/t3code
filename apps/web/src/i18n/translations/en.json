@@ -6577,6 +6577,7 @@
   "62b66356b58cb841": "Open pull requests",
   "6e63446be265174c": "Open issues",
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
+  "c4aa940192d2f449": "Open the office",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
   "43bf8f748f083289": "Focus Next Workspace Area",
@@ -8245,7 +8246,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8254,7 +8259,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8499,6 +8508,7 @@
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
   "9d28d58651b90271": "Mark unread",
+  "1328efd7792c6753": "Office seat…",
   "37217296b2d03faf": "Move to project…",
   "73b1134b02efda15": "Continue on another machine…",
   "be9c6f9e4e9bd781": "Turn into project",
@@ -8918,6 +8928,12 @@
   "ecdd89d2fc0f7e4b": "The draft has new content.",
   "9c29ef19c4e54e24": "Could not read image data.",
   "8569960e816d2e9b": "Failed to read image.",
+  "0e5cbd77a4b16f47": "Choose a Pokémon.",
+  "300f73abe292fad2": "Another department uses that Pokémon's family.",
+  "61f5b7e5dcac68e2": "Another department has that name.",
+  "978793fdf4b72095": [["title"], " already has that seat. Archive it to free it."],
+  "c130d66e099c299b": "Choose a department.",
+  "bf1c73cb96a358b6": "Say in a few words what this thread will do.",
   "c60e1bdea6022614": "This commit is not in the thread's workspace",
   "a480b18658a30b68": "Open link",
   "012159ac7b90ba7c": "Unable to open pull request link",
@@ -11336,6 +11352,9 @@
   "bae08e8a0a01c39a": "Send a message before you submit feedback.",
   "7d90f8c7db46c3e9": "Choose a project first",
   "b9d6cc05ed639b3c": "This draft no longer points to an available project.",
+  "266486c45bf4d6f3": "Choose one model",
+  "5bfd2fc7abe50367": "An office seat holds one thread, so it can't go to several models.",
+  "5c9d74c7b1522e8b": "Choose another seat",
   "6526628c1a28d2a6": "Draft changed while preparing this message. Review it and send again.",
   "513b28420718a6d7": "Select a base branch before sending in New worktree mode.",
   "6a9c2e98a1163321": "Retry or remove failed uploads before sending.",
@@ -12836,6 +12855,20 @@
   "c437138069a08cb9": "This image is too large or has no usable dimensions. Try saving it instead.",
   "4f4ef19ac038646d": "Image copying is unavailable in this browser.",
   "d884ad0270324bcf": "The image could not be converted to PNG.",
+  "eb77d0cad76a17fa": "That seat is taken",
+  "b725d5af5e6ac805": "Worker",
+  "e546eee0528febf1": "Director",
+  "0173374825f7cb83": "New department",
+  "1de74db2dc12bf1e": "Where this thread sits",
+  "8536c096408c9e01": "Change",
+  "78c4b80d4cb38ae7": "Leave the office",
+  "f0556fdecb768074": "Plain chat",
+  "ddda7582453d4ddd": ["Remove the ", ["department"], " department?"],
+  "2b453a8d1d931e09": "Edit department",
+  "0fee761c4229dae7": "New threads get the Pokémon you choose. Everyone here gets the rest right away.",
+  "1ada3b6ce327442e": "To remove this department, archive its threads or move them first.",
+  "cc228adcf59dec75": "Remove department",
+  "a725c6cb9592c008": "Department name",
   "4c55f95d7bf70897": "Could not read settings",
   "a88b5d1676f9a308": "Still connecting",
   "a57764994115b134": "Your saved settings could not be loaded.",
@@ -13381,7 +13414,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15054,7 +15097,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15086,10 +15136,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15776,7 +15840,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -21138,9 +21211,11 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "4e92a505e4f90efa": ["Office: ", ["working"], " working, ", ["waiting"], " waiting for you"],
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
+  "0cd489026943cd59": "PolarDex home",
+  "6d8c1a8a7407c7a3": "Office",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21249,6 +21324,19 @@
   "f2c2d92538d121a6": "Failed",
   "615d2fdc0a93bb24": "Woke",
   "3289313a9cc92802": "Done",
+  "5bec36d80cec38b4": "in the office",
+  "ec2b8d2d0393a5f8": "in the room",
+  "c3dc6b9f921ccd99": "working",
+  "3f84e68b35dd823f": "waiting for you",
+  "2c86182492581d4b": "Departments",
+  "98dcbd6627771439": [["count"], " waiting for you"],
+  "2f1728fdb4542da4": "All free",
+  "0a56d7ab4bd6a624": "Empty",
+  "f34947a285db637e": "Add a project before you open the office",
+  "36a1f9b23617f5bc": ["Edit ", ["department"]],
+  "582a2adcd4acbccf": "Nobody runs this department yet",
+  "f5fb3be79caef47d": "New worker",
+  "e6212321d7589d97": "Office breadcrumb",
   "915c92ecde05b381": "Pending",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
@@ -22486,6 +22574,37 @@
   "4963c6955bddfb92": "Loading the thread…",
   "11dd359b78813cb2": "Workflows breadcrumb",
   "6dee991a67aeabcf": "Environment",
+  "54b0ce32b7dca0c9": "Loading the office",
+  "73876dc2f952365c": "Head office",
+  "c1d6cc78d891de96": "Coordinates every director",
+  "5d8145873376569f": "Office",
+  "02f96a6e2942978d": "New department",
+  "ba09160151cf82e3": "No office here yet",
+  "cae8359f4fa4dcdd": "Connect to a computer that runs this version to see its office.",
+  "375f417ca9e21dd9": "Could not change the seat",
+  "6b487f8d59a59275": "Does one job for a department",
+  "81752b7116a10f10": "Department director",
+  "ab98a0812506ab64": "Runs a department and its workers",
+  "2a5a333b52b684a6": "Every department has one",
+  "a8fe360a6b66d4f5": "Creates it and starts its director",
+  "1b3d19c0ec4d6c71": "Office lead",
+  "863d697d9dd2d077": "The office has one",
+  "27a4258e6cf6d23f": "Plain chat",
+  "20fb52cca6c04ea4": "Stays outside the office",
+  "d40f9ba0c08f4c51": "Seat",
+  "3890f6880b176409": "What it will do",
+  "14aa109709166131": "Client (optional)",
+  "441a0d1adc938ab0": "Department",
+  "d5f849fec377b450": "Pokémon",
+  "95d5260332e48df0": "Answers to you",
+  "ddd07f4c680a4d24": ["Answers to ", ["title"]],
+  "4a1aad014a3f0c20": "Create department",
+  "28cb4106ee72674a": "Use this seat",
+  "fb8dbce5c54ca4bb": "Choose a seat",
+  "ac1851b2edba23c9": "Change seat",
+  "272fbab6db3b3f72": "The seat sets the thread's name, portrait, instructions and skills.",
+  "5a7153620d69686a": "Search Pokémon",
+  "3fad82ba809d71e9": "No Pokémon found",
   "1cc2901cea59419c": "How to show workflows",
   "5a91caa9e89d9378": "Definitions",
   "97c2f81dfd3f97c7": "Workflows are off",
@@ -23204,6 +23323,12 @@
   "a20c235845dc6f7e": "Ideas and status",
   "f98a3eced4876b0c": "Fun and life",
   "99787fcc8906b220": "Emoji",
+  "5a42afbd6757501c": "Workers",
+  "0751aa1ea17fb677": "What it does",
+  "c079975528cc42d3": "Its threads get this with every message.",
+  "8b3a0790c35be9c2": "Skills, one per line",
+  "973be14f9a8028b7": ["No. ", ["number"]],
+  "1a1b1540ab4890a7": "Free",
   "9f218771174cc38d": "Monogram",
   "d181b3bad4079daa": [
     [
