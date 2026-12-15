@@ -389,6 +389,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
                           <SelectItem
                             key={id}
                             value={id}
+                            label={name}
                             disabled={choice === "director" && !vacant(id)}
                           >
                             {`${emoji} ${name}`.trim()}
