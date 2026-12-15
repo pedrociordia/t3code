@@ -134,11 +134,7 @@ import {
   getThreadKeysToDeselectAfterDelete,
   useThreadSelectionStore,
 } from "../threadSelectionStore";
-import {
-  canTurnThreadIntoProject,
-  useMarkThreadVisited,
-  useThreadActions,
-} from "../hooks/useThreadActions";
+import { canTurnThreadIntoProject, useThreadActions } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -189,7 +185,7 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { resolveSidebarRowLayout, withoutSidebarRowItem } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
@@ -272,6 +268,7 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
+import { officeCustomersByDirector } from "./sidebar/officeCustomers";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -1107,7 +1104,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
-  const acknowledgeWoke = useMarkThreadVisited();
   // A Settings or Usage modal keeps the thread behind it current.
   const routeTarget = useShownThreadRouteTarget().shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
@@ -1291,7 +1287,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
-  const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  // A lone computer or project is the same on every row, so naming it tells nothing apart.
+  const rowLayout = (
+    [
+      ["environment", environmentLabelById.size > 1],
+      ["projectIcon", projects.length > 1],
+      ["projectName", projects.length > 1],
+    ] as const
+  ).reduce(
+    (layout, [id, shown]) => (shown ? layout : withoutSidebarRowItem(layout, id)),
+    resolveSidebarRowLayout(storedRowLayout),
+  );
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -1487,6 +1493,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreads,
     loadedThreads: threads,
   });
+  const officeCustomers = officeCustomersByDirector(
+    threads,
+    (key) => !settledThreadKeys.has(key) && !snoozedThreadKeys.has(key),
+  );
   const nestRows = sidebarNestRows(
     [
       pinnedThreads,
@@ -2204,10 +2214,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           sweepTo(threadListRef.current && sidebarThreadKeyAtY(threadListRef.current, y)),
         onEnd: () => {
           const keys = sweptKeys.filter(canApply);
-          if (action === "settle") {
-            settleThreads(keys);
-            return;
-          }
           for (const key of keys) {
             const ref = parseScopedThreadKey(key);
             if (ref === null) continue;
@@ -4037,7 +4043,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               ? "unsnooze"
                               : section === "settled"
                                 ? "unsettle"
-                                : "settle"
+                                : null
                           }
                           settlementSupported={serverConfigs.has(thread.environmentId)}
                           snoozeSupported={serverConfigs.has(thread.environmentId)}
@@ -4089,7 +4095,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             providerEntriesByEnvironment.get(thread.environmentId) ??
                             EMPTY_PROVIDER_ENTRIES
                           }
-                          timestampFormat={timestampFormat}
+                          officeCustomers={officeCustomers.get(threadKey)}
                           onThreadClick={handleThreadClickStable}
                           onThreadActivate={navigateToThread}
                           onStartRename={startThreadRename}
@@ -4099,13 +4105,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isRenaming={renamingThreadKey === threadKey}
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
-                          onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
-                          onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
-                          onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
                         />
                       );

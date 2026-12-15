@@ -702,7 +702,6 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom);
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups());
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);
@@ -788,7 +787,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 thread={sample.thread}
                 variant="card"
                 layout={layout}
-                variantAction="settle"
+                variantAction={null}
                 settlementSupported
                 snoozeSupported
                 pinningSupported
@@ -816,7 +815,6 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 project={sample.project}
                 projectDisplayName={sample.project.title}
                 providerEntryByInstanceId={entries}
-                timestampFormat={timestampFormat}
                 onThreadClick={noop}
                 onThreadActivate={noop}
                 onStartRename={noop}
@@ -826,13 +824,10 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 isRenaming={false}
                 renamingTitle=""
                 onContextMenu={noop}
-                onSettle={noop}
                 onActionSweepStart={noop}
                 onUnsettle={noop}
-                onSnooze={noop}
                 onUnsnooze={noop}
                 onUnpin={noop}
-                onAcknowledgeWoke={noop}
               />
             ))}
           </ul>

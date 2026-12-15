@@ -52,6 +52,7 @@ import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
+import { settleAndAdvance } from "../settleAndAdvance";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
@@ -565,7 +566,9 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));
+    act(() => {
+      settleAndAdvance(scopeThreadRef(settledThread.environmentId, settledThread.id));
+    });
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
@@ -574,9 +577,9 @@ describe("sidebar render isolation", () => {
   });
 });
 
-describe("sidebar settle sweep", () => {
-  // regression: #53960 dragging off the Settle button into the chat pane settled every row the cursor's y crossed
-  it("settles nothing when the press is released outside the sidebar", async () => {
+describe("sidebar un-settle sweep", () => {
+  // regression: #53960 dragging off a row action into the chat pane applied it to every row the cursor's y crossed
+  it("un-settles nothing when the press is released outside the sidebar", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -586,14 +589,15 @@ describe("sidebar settle sweep", () => {
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
       ...threadShell(activeProject.id, index),
       activeOrderKey,
+      settledOverride: "settled" as const,
+      settledAt: "2026-01-01T00:00:00.000Z",
     }));
+    localStorage.setItem("t3code:sidebar:settled-expanded", "true");
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:settled-expanded"));
     const keys = threads.map((thread) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
     );
-    stack.defer(() => {
-      for (const key of keys) ThreadUndo.invalidate("settle", key);
-    });
-    const settle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const unsettle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useServerConfigs).mockReturnValue(
@@ -605,7 +609,7 @@ describe("sidebar settle sweep", () => {
       ]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
-    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(unsettle);
     stack.defer(() => {
       vi.mocked(useProjects).mockReset();
       vi.mocked(useQuietThreadShells).mockReset();
@@ -623,7 +627,7 @@ describe("sidebar settle sweep", () => {
     const rowAt = (index: number) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[index]}"]`)!;
     await expect.element(page.elementLocator(rowAt(3))).toBeInTheDocument();
-    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle thread"]')!;
+    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Un-settle thread"]')!;
     const start = button.getBoundingClientRect();
     const outsideX = rowAt(0).getBoundingClientRect().right + 400;
     const pointer = (type: string, x: number, y: number, buttons: number) =>
@@ -646,7 +650,7 @@ describe("sidebar settle sweep", () => {
       document.dispatchEvent(pointer("pointerup", outsideX, below.y + 10, 0));
     });
 
-    expect(settle).not.toHaveBeenCalled();
+    expect(unsettle).not.toHaveBeenCalled();
   });
 });
 
@@ -1019,7 +1023,6 @@ describe("sidebar thread card layout", () => {
       },
       heights: [62, 62, 62, 62, 62],
     },
-    // Threads on two machines show the environment; the long thread lives on the second one.
     {
       name: "two environments, wide environment on the bottom line",
       layout: {
@@ -1028,7 +1031,6 @@ describe("sidebar thread card layout", () => {
         bottom: ["environment:wide", "branch", "spacer", "pullRequest", "issues", "agents"],
       },
       heights: [82, 82, 82, 82, 82],
-      environments: 2,
     },
     {
       name: "two environments, wide environment crowding the title's line",
@@ -1038,11 +1040,22 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "spacer", "pullRequest", "agents"],
       },
       heights: [40, 58, 58, 58, 58],
-      environments: 2,
+    },
+    {
+      // A lone machine is the same on every row, so its line folds away.
+      name: "one environment, alone on the bottom line",
+      layout: {
+        top: ["projectIcon", "projectName", "spacer", "time"],
+        middle: ["title"],
+        bottom: ["environment:wide"],
+        hidden: ["branch", "terminals", "pullRequest", "issues", "agents", "subagents"],
+      },
+      heights: [64, 64, 64, 64, 64],
+      environments: 1,
     },
   ])("$name: every card fits the height it reserves", async (row) => {
     const { layout, heights } = row;
-    const environments = "environments" in row ? row.environments : 1;
+    const environments = "environments" in row ? row.environments : 2;
     const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
@@ -1233,7 +1246,7 @@ describe("sidebar thread card layout", () => {
           timeLine === "top" ? 0 : timeLine === "bottom" ? lines.length - 1 : 1,
         );
       }
-      // The environment shows wherever the layout places it, as on main, even with one machine.
+      // The environment shows wherever the layout places it, unless there is only one.
       const resolved = resolveSidebarRowLayout(layout);
       const placesEnvironment = (["top", "middle", "bottom"] as const).some((line) =>
         resolved[line].some((token) => token.id === "environment"),
@@ -1242,7 +1255,9 @@ describe("sidebar thread card layout", () => {
       const showsEnvironment =
         card.querySelector(`[aria-label="${environmentLabel}"]`) !== null ||
         card.textContent?.includes(environmentLabel) === true;
-      expect(showsEnvironment, `${state}: environment shown`).toBe(placesEnvironment);
+      expect(showsEnvironment, `${state}: environment shown`).toBe(
+        placesEnvironment && environments > 1,
+      );
       const title = screen.getByText(thread(state).title, { exact: true }).first().element();
       expect(title.getBoundingClientRect().width, state).toBeGreaterThan(0);
       // Hover swaps the status label for the row's controls.

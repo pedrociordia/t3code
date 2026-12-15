@@ -21619,7 +21619,6 @@
     ]
   ],
   "5b43574dce682f85": "Une erreur s’est produite",
-  "f923e3ed6cf7fd31": "Reporter le fil",
   "9440a93941cd8f94": "Configuration",
   "9d97a7f9e1151ede": "Objectif",
   "a64bf8a49e0b84ca": "En cours",
@@ -21665,7 +21664,6 @@
       "v": "v"
     }
   ],
-  "4b53176b7af3d87a": "Reporter le fil",
   "9f20632581a1de90": "Épingler",
   "fcd14f3717170dae": "Désépingler",
   "8e800a9dfe7f9487": "Clore",
@@ -21673,10 +21671,8 @@
   "5c3e33c17a1c7cf2": "Réveiller",
   "f8fec76a8dea38d4": "Brouillon non envoyé",
   "b0b811c800c8af57": "Désépingler le fil",
-  "4851fe12e61ec84b": "Ignorer la notification Réveillé",
   "4fca00950ff1db87": "Régénération du titre",
   "467c8192b9726ba6": "Rouvrir le fil",
-  "9e8470dfcf1004d6": "Clore le fil",
   "a50ebf873ed7e8af": [
     [
       "count",
