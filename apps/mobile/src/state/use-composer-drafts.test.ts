@@ -20,6 +20,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -220,6 +221,7 @@ import {
   waitForComposerDraftsLoaded,
   stickyComposerModelSelectionAtom,
   undoComposerDraftMergeState,
+  markComposerDraftAccountPickSent,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
@@ -319,6 +321,17 @@ function modelReconciliationHarness(
       threadRefsAtom: shells.threadRefsAtom,
       shellStateAtom: () => shellResultAtom,
       pendingThreadIdsAtom: () => noPendingThreadIdsAtom,
+      providersByEnvironmentAtom: Atom.make(
+        new Map([
+          [
+            environmentId,
+            ["claude-first", "claude-second", "claude-third"].map((instanceId) => ({
+              instanceId: ProviderInstanceId.make(instanceId),
+              driver: ProviderDriverKind.make("claudeAgent"),
+            })),
+          ],
+        ]),
+      ),
     }),
   );
   flush();
@@ -525,6 +538,52 @@ describe("mobile composer drafts", () => {
     }
     h.update({ modelSelection: { ...pick, options: pick.options!.toReversed() } });
     expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+  });
+
+  describe("when the thread moves to another account", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const [first, second, third] = ["claude-first", "claude-second", "claude-third"].map((id) =>
+      ProviderInstanceId.make(id),
+    ) as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
+    const on = (instanceId: ProviderInstanceId, effort: string): ModelSelection => ({
+      instanceId,
+      model: "claude-opus-5-5",
+      options: [{ id: "effort", value: effort }],
+    });
+    const pick = () => getComposerDraftSnapshot(key).modelSelection;
+
+    it("takes an unsent model and effort to the new account", () => {
+      setComposerDraftText(key, "keep this follow-up");
+      const h = modelReconciliationHarness(environmentId, threadId);
+      h.update({ modelSelection: on(first, "high") });
+      updateComposerDraftSettings(key, { modelSelection: on(first, "max") });
+      h.update({ modelSelection: on(second, "high") });
+      expect(pick()).toEqual(on(second, "max"));
+
+      h.update({ modelSelection: on(third, "max") });
+      expect(pick()).toBeUndefined();
+      expect(getComposerDraftSnapshot(key).text).toBe("keep this follow-up");
+    });
+
+    it("keeps an account picked by hand until a sent message settles it", () => {
+      const h = modelReconciliationHarness(environmentId, threadId);
+      h.update({ modelSelection: on(first, "high") });
+      updateComposerDraftSettings(key, {
+        modelSelection: on(third, "high"),
+        accountPick: { sentFrom: null },
+      });
+      h.update({ modelSelection: on(second, "high") });
+      expect(pick()).toEqual(on(third, "high"));
+
+      clearComposerDraftContent(key);
+      markComposerDraftAccountPickSent(key, third, second);
+      h.update({ status: "queued" });
+      expect(pick()).toEqual(on(third, "high"));
+      h.update({ modelSelection: on(first, "high") });
+      expect(pick()).toBeUndefined();
+    });
   });
 
   it("drops chips and records for attachments a replace no longer keeps", () => {

@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -124,6 +125,50 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
     ]);
   };
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
+}
+
+/**
+ * The user moved a started thread to another account. `sentFrom` is the account the thread was on
+ * when a message carried the pick, or null while no message has.
+ */
+export interface AccountPick {
+  readonly sentFrom: ProviderInstanceId | null;
+}
+
+export interface DraftModelPick {
+  readonly selection: ModelSelection;
+  readonly accountPick?: AccountPick | undefined;
+}
+
+/**
+ * What a composer's pick becomes once the thread runs on `thread`: null lets the thread's own model
+ * show again, and `pick` itself means it still waits.
+ */
+export function reconcileDraftModelPick(
+  pick: DraftModelPick,
+  thread: ModelSelection,
+  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">> | undefined,
+): DraftModelPick | null {
+  const { selection, accountPick } = pick;
+  if (draftModelPickMatchesThread(selection, thread)) return null;
+  if (selection.instanceId === thread.instanceId) return accountPick ? { selection } : pick;
+  if (
+    accountPick &&
+    (accountPick.sentFrom === null || accountPick.sentFrom === thread.instanceId)
+  ) {
+    return pick;
+  }
+  // The server moved the thread to another account, so a pick left on the old one would send the
+  // next message back there. Its model and traits still apply where the driver is the same.
+  const driverOf = (instanceId: ProviderInstanceId) =>
+    providers?.find((provider) => provider.instanceId === instanceId)?.driver;
+  const threadDriver = driverOf(thread.instanceId);
+  if (threadDriver === undefined) return pick;
+  const moved = { ...selection, instanceId: thread.instanceId };
+  return driverOf(selection.instanceId) !== threadDriver ||
+    draftModelPickMatchesThread(moved, thread)
+    ? null
+    : { selection: moved };
 }
 
 /** Cursor ACP can default Fast to true; T3 requires a user selection. */

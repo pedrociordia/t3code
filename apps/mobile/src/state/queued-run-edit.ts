@@ -129,7 +129,10 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   });
   if (recovery === "kept") {
     if (modelChanged)
-      updateComposerDraftSettings(threadKey, { modelSelection: editDraft.modelSelection });
+      updateComposerDraftSettings(threadKey, {
+        modelSelection: editDraft.modelSelection,
+        accountPick: editDraft.accountPick,
+      });
     // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
     mergeComposerDraftContent(threadKey, {
       text: recoveredText,
