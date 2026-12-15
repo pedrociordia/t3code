@@ -89,6 +89,7 @@ import {
   flushComposerDrafts,
   type ComposerDraft,
   getComposerDraftSnapshot,
+  markComposerDraftAccountPickSent,
   mergeComposerDraftContent,
   replaceComposerDraftAttachments,
   removeDeliveredCloudQueuedMessage,
@@ -1073,6 +1074,11 @@ export function createThreadOutboxDelivery(): {
     if (failure?.action === "restore") {
       return yield* restoreQueuedMessage(persistedMessage, failure.message);
     }
+    markComposerDraftAccountPickSent(
+      scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId),
+      sendSettings.modelSelection.instanceId,
+      thread.modelSelection.instanceId,
+    );
     acknowledgedExistingThreadMessageIds.add(persistedMessage.messageId);
     const outcome = yield* completeQueuedMessageDelivery(
       persistedMessage,

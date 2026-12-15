@@ -12,6 +12,7 @@ import {
   OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProjectId as ProjectIdSchema,
+  ProviderInstanceId,
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
@@ -22,8 +23,10 @@ import {
   type ProviderOptionSelection,
   type RuntimeMode,
   type ScopedThreadRef,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -33,7 +36,7 @@ import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { draftModelPickMatchesThread } from "@t3tools/shared/model";
+import { type AccountPick, reconcileDraftModelPick } from "@t3tools/shared/model";
 
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
@@ -491,6 +494,7 @@ export interface ComposerDraft {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
+  readonly accountPick?: AccountPick;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
@@ -534,6 +538,7 @@ export interface ComposerDraftWorkspaceSelection {
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
   | "modelSelection"
+  | "accountPick"
   | "runtimeMode"
   | "interactionMode"
   | "freshContext"
@@ -569,6 +574,7 @@ const ComposerDraftSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
+  accountPick: Schema.optional(Schema.Struct({ sentFrom: Schema.NullOr(ProviderInstanceId) })),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -1699,12 +1705,36 @@ export function updateComposerDraftSettings(
   settings: Partial<ComposerDraftSettingsUpdate>,
 ): void {
   updateComposerDrafts((current) => {
+    const existing = normalizeDraft(current[draftKey]);
+    const { accountPick, ...retained } = existing;
+    const keepsAccount =
+      !("modelSelection" in settings) ||
+      settings.modelSelection?.instanceId === existing.modelSelection?.instanceId;
     const draft = {
-      ...normalizeDraft(current[draftKey]),
+      ...retained,
+      ...(accountPick && keepsAccount ? { accountPick } : {}),
       ...settings,
     };
     return withComposerDraft(current, draftKey, draft);
   });
+}
+
+/** A message carried this account pick, so the thread's next account change settles it. */
+export function markComposerDraftAccountPickSent(
+  draftKey: string,
+  instanceId: ProviderInstanceId,
+  sentFrom: ProviderInstanceId,
+): void {
+  const draft = getComposerDraftSnapshot(draftKey);
+  if (draft.accountPick?.sentFrom !== null || draft.modelSelection?.instanceId !== instanceId) {
+    return;
+  }
+  updateComposerDraftSettings(draftKey, { accountPick: { sentFrom } });
+}
+
+function withoutModelPick(draft: ComposerDraft): ComposerDraft {
+  const { modelSelection: _modelSelection, accountPick: _accountPick, ...retained } = draft;
+  return retained;
 }
 
 /** Lets the thread's model show again once the server accepted this exact pick. */
@@ -1716,8 +1746,7 @@ export function releaseComposerDraftModelSelection(
     const existing = current[draftKey];
     // A newer pick, even of the same model, is still waiting for its own reply.
     if (existing?.modelSelection !== modelSelection) return current;
-    const { modelSelection: _modelSelection, ...draft } = existing;
-    return withComposerDraft(current, draftKey, draft);
+    return withComposerDraft(current, draftKey, withoutModelPick(existing));
   });
 }
 
@@ -1738,6 +1767,9 @@ export function subscribeComposerDraftModelReconciliation(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, unknown>>;
   readonly pendingThreadIdsAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
+  readonly providersByEnvironmentAtom: Atom.Atom<
+    ReadonlyMap<EnvironmentId, ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">>>
+  >;
 }): () => void {
   const draftsAtom = Atom.make(appAtomRegistry.get(composerDraftsAtom));
   const unsubscribeDrafts = appAtomRegistry.subscribe(composerDraftsAtom, (drafts) =>
@@ -1749,14 +1781,21 @@ export function subscribeComposerDraftModelReconciliation(input: {
   );
   const matchesAtom = Atom.make((get) => {
     const threadKeys = get(threadKeysAtom);
-    const matches: Array<readonly [string, ComposerDraft]> = [];
+    const providers = get(input.providersByEnvironmentAtom);
+    const matches: Array<readonly [string, ComposerDraft, ComposerDraft]> = [];
     for (const [key, draft] of Object.entries(get(draftsAtom))) {
       if (!draft.modelSelection || isNewTaskDraftKey(key) || isQueuedEditDraftKey(key)) continue;
       const ref = parseScopedThreadKey(key);
       if (!ref || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
-        continue;
+      if (!thread) continue;
+      const pick = { selection: draft.modelSelection, accountPick: draft.accountPick };
+      const reconciled = reconcileDraftModelPick(
+        pick,
+        thread.modelSelection,
+        providers.get(ref.environmentId),
+      );
+      if (reconciled === pick) continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
       // Status and selection must come from the same emission; derived atoms can update apart.
@@ -1767,9 +1806,14 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection)
+        Equal.equals(thread.modelSelection, authoritativeThread.modelSelection)
       ) {
-        matches.push([key, draft]);
+        const settled = withoutModelPick(draft);
+        matches.push([
+          key,
+          draft,
+          reconciled ? { ...settled, modelSelection: reconciled.selection } : settled,
+        ]);
       }
     }
     return matches;
@@ -1780,9 +1824,8 @@ export function subscribeComposerDraftModelReconciliation(input: {
       if (matches.length === 0) return;
       updateComposerDrafts((current) => {
         let next = current;
-        for (const [key, matchedDraft] of matches) {
+        for (const [key, matchedDraft, draft] of matches) {
           if (next[key] !== matchedDraft) continue;
-          const { modelSelection: _modelSelection, ...draft } = matchedDraft;
           next = withComposerDraft(next, key, draft);
         }
         return next;
@@ -1812,13 +1855,16 @@ export function clearComposerDraftContentState(
     importedShareIds: _importedShareIds,
     context: _context,
     modelSelection,
+    accountPick,
     workspaceSelection,
     project: _project,
     ...retained
   } = existing;
   const draft = {
     ...retained,
-    ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
+    ...(options?.clearModelSelection || modelSelection === undefined
+      ? {}
+      : { modelSelection, ...(accountPick ? { accountPick } : {}) }),
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
       : { workspaceSelection }),
@@ -1976,6 +2022,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.context === b.context &&
     a.importedShareIds === b.importedShareIds &&
     a.modelSelection === b.modelSelection &&
+    a.accountPick === b.accountPick &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
@@ -2006,6 +2053,7 @@ export function undoComposerDraftMergeState(
   const undoSetting = <
     K extends
       | "modelSelection"
+      | "accountPick"
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
@@ -2027,6 +2075,7 @@ export function undoComposerDraftMergeState(
       (attachment) => !insertedAttachmentIds.has(attachment.id),
     ),
     modelSelection: undoSetting("modelSelection"),
+    accountPick: undoSetting("accountPick"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),

@@ -53,10 +53,12 @@ import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import { DeepMutable } from "effect/Types";
 import {
+  type AccountPick,
   createModelSelection,
   draftModelPickMatchesThread,
   normalizeCustomModelSlug,
   normalizeModelSlug,
+  reconcileDraftModelPick,
 } from "@t3tools/shared/model";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -520,11 +522,7 @@ export interface ComposerThreadDraftState {
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
   activeProvider: ProviderInstanceId | null;
   modelSelectionExplicit?: boolean;
-  /**
-   * The user moved this started thread to another account. `sentFrom` is the account the thread
-   * was on when a message carried the pick, or null while no message has.
-   */
-  accountPick?: { readonly sentFrom: ProviderInstanceId | null };
+  accountPick?: AccountPick;
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
 }
@@ -4896,40 +4894,28 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 export const useComposerDraftStore = composerDraftStore;
 
 /** Returns `draft` itself while its pick still waits for the thread. */
-function reconcileDraftModelPick(
+function reconcileThreadDraftModelPick(
   draft: ComposerThreadDraftState,
   threadSelection: ModelSelection,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">> | undefined,
 ): ComposerThreadDraftState {
-  const pick = draft.activeProvider && draft.modelSelectionByProvider[draft.activeProvider];
-  if (!pick) return draft;
-  if (draftModelPickMatchesThread(pick, threadSelection)) return withoutModelPick(draft);
-  if (!draft.modelSelectionExplicit) return draft;
+  const selection = draft.activeProvider && draft.modelSelectionByProvider[draft.activeProvider];
+  if (!selection) return draft;
+  if (!draft.modelSelectionExplicit) {
+    return draftModelPickMatchesThread(selection, threadSelection)
+      ? withoutModelPick(draft)
+      : draft;
+  }
   const { accountPick, ...settled } = draft;
-  if (pick.instanceId === threadSelection.instanceId) return accountPick ? settled : draft;
-  if (
-    accountPick &&
-    (accountPick.sentFrom === null || accountPick.sentFrom === threadSelection.instanceId)
-  ) {
-    return draft;
-  }
-  // The server moved the thread to another account, so a pick left on the old one would send the
-  // next message back there. Its model and traits still apply where the driver is the same.
-  const driverOf = (instanceId: ProviderInstanceId) =>
-    providers?.find((provider) => provider.instanceId === instanceId)?.driver;
-  const threadDriver = driverOf(threadSelection.instanceId);
-  if (threadDriver === undefined) return draft;
-  const moved = { ...pick, instanceId: threadSelection.instanceId };
-  if (
-    driverOf(pick.instanceId) !== threadDriver ||
-    draftModelPickMatchesThread(moved, threadSelection)
-  ) {
-    return withoutModelPick(draft);
-  }
+  const pick = { selection, accountPick };
+  const next = reconcileDraftModelPick(pick, threadSelection, providers);
+  if (next === pick) return draft;
+  if (next === null) return withoutModelPick(draft);
+  if (next.selection === selection) return settled;
   return {
     ...settled,
-    activeProvider: moved.instanceId,
-    modelSelectionByProvider: { [moved.instanceId]: moved },
+    activeProvider: next.selection.instanceId,
+    modelSelectionByProvider: { [next.selection.instanceId]: next.selection },
   };
 }
 
@@ -4966,7 +4952,7 @@ export function subscribeComposerDraftModelReconciliation(input: {
       if (!ref || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
       if (!thread) continue;
-      const reconciled = reconcileDraftModelPick(
+      const reconciled = reconcileThreadDraftModelPick(
         draft,
         thread.modelSelection,
         providers.get(ref.environmentId),
