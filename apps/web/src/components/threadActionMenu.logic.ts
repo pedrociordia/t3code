@@ -28,6 +28,7 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | "office-seat"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -135,6 +136,7 @@ export interface ThreadActionMenuState {
     readonly snooze: boolean;
     readonly pinning: boolean;
     readonly titleRegeneration: boolean;
+    readonly office: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
@@ -488,6 +490,9 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
+      ...(state.supports.office
+        ? [{ id: "office-seat" as const, label: resolve(msg("Office seat…")) }]
+        : []),
       ...(state.supports.titleRegeneration
         ? [
             {

@@ -269,6 +269,31 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-guest: var(--guest);
   --color-guest-foreground: var(--guest-foreground);
   --color-guest-surface: var(--guest-surface);
+  --color-office-wood: var(--office-wood);
+  --color-office-wood-shade: var(--office-wood-shade);
+  --color-office-wood-line: var(--office-wood-line);
+  --color-office-leaf: var(--office-leaf);
+  --color-office-pot: var(--office-pot);
+  --color-office-brass: var(--office-brass);
+  --color-office-case: var(--office-case);
+  --color-office-case-stand: var(--office-case-stand);
+  --color-office-glass: var(--office-glass);
+  --color-office-glass-dim: var(--office-glass-dim);
+  --color-office-frame: var(--office-frame);
+  --color-office-sill: var(--office-sill);
+  --color-office-sky: var(--office-sky);
+  --color-office-cloud: var(--office-cloud);
+  --color-office-sun: var(--office-sun);
+  --color-office-star: var(--office-star);
+  --color-office-phosphor: var(--office-phosphor);
+  --color-pokedex-shell: var(--pokedex-shell);
+  --color-pokedex-shade: var(--pokedex-shade);
+  --color-pokedex-unlit: var(--pokedex-unlit);
+  --color-pokedex-red: var(--pokedex-red);
+  --color-pokedex-yellow: var(--pokedex-yellow);
+  --color-pokedex-green: var(--pokedex-green);
+  --color-pokedex-lens: var(--pokedex-lens);
+  --color-pokedex-lens-rim: var(--pokedex-lens-rim);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
@@ -772,7 +797,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
   :root {
-    /* Keep the original T3 Code artwork palettes as the defaults. Built-in
+    /* Keep the original PolarDex artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */
     --stage-art-top: oklch(0.782169 0.123386 240.226);
     --stage-art-mid: oklch(0.616111 0.195824 259.735);
@@ -1274,6 +1299,32 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
+  /* The furniture of the office page. Outside the windows it is night in the dark theme. */
+  --office-wood: #d97b1f;
+  --office-wood-shade: #b45b12;
+  --office-wood-line: #8f4510;
+  --office-leaf: #16a34a;
+  --office-pot: #c2410c;
+  --office-brass: #fcd34d;
+  --office-case: #334155;
+  --office-case-stand: #475569;
+  --office-glass: #0f172a;
+  --office-glass-dim: #475569;
+  --office-frame: #a8a29e;
+  --office-sill: #d6d3d1;
+  --office-sky: #bae6fd;
+  --office-cloud: #ffffff;
+  --office-sun: #fde047;
+  --office-star: transparent;
+  --office-phosphor: #86efac;
+  --pokedex-shell: #d7242a;
+  --pokedex-shade: #8f1219;
+  --pokedex-unlit: #a5181f;
+  --pokedex-red: #ff9c93;
+  --pokedex-yellow: #ffd84a;
+  --pokedex-green: #5ee27a;
+  --pokedex-lens: #3b9cf2;
+  --pokedex-lens-rim: #1556a8;
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
@@ -1330,6 +1381,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
+    --office-wood: #8a4a1c;
+    --office-wood-shade: #6b3614;
+    --office-wood-line: #4f270e;
+    --office-leaf: #15803d;
+    --office-pot: #7c2d12;
+    --office-brass: #eab308;
+    --office-case: #475569;
+    --office-case-stand: #64748b;
+    --office-glass: #0b1220;
+    --office-glass-dim: #64748b;
+    --office-frame: #57534e;
+    --office-sill: #78716c;
+    --office-sky: #1e1b4b;
+    --office-cloud: #312e81;
+    --office-sun: #fef9c3;
+    --office-star: #ffffff;
+    --pokedex-shell: #b01b22;
+    --pokedex-shade: #6d0d13;
+    --pokedex-unlit: #7f1218;
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
@@ -1655,7 +1725,7 @@ html[data-theme-id] :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblo
   color: color-mix(in srgb, var(--code-foreground) 72%, transparent);
 }
 
-/* T3 Chat renders inline code with its translucent
+/* Blossom renders inline code with its translucent
    secondary surface flattened over the light chat canvas. The raw muted and
    secondary tokens are substantially darker than those visible pixels. */
 html[data-theme-id="t3-chat"] {
@@ -1696,7 +1766,7 @@ html[data-theme-id] [data-app-sidebar] {
   }
 }
 
-/* T3 Chat's panel divider is deliberately pink, and its resize affordance
+/* Blossom's panel divider is deliberately pink, and its resize affordance
    keeps that color while hovered. Do not neutralize this branded edge. */
 html[data-theme-id="t3-chat"] [data-app-sidebar] {
   @variant dark {
@@ -1920,7 +1990,7 @@ body {
   --surface-grain-size: 256px 256px;
 }
 
-/* The live T3 Chat texture is a 128px grayscale tile with a constant 7/255
+/* The Blossom texture is a 128px grayscale tile with a constant 7/255
    alpha. Keep our procedural texture cheap while matching that scale and
    strength for the branded preset. */
 html[data-theme-id="t3-chat"] {

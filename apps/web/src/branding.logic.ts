@@ -4,7 +4,8 @@ export function formatAppDisplayName(input: {
   readonly baseName: string;
   readonly stageLabel: string;
 }): string {
-  if (input.stageLabel.trim().toLowerCase() === "latest") {
+  // Plain builds are the released app, as on desktop; only development and nightly name their channel.
+  if (["latest", "beta"].includes(input.stageLabel.trim().toLowerCase())) {
     return input.baseName;
   }
 

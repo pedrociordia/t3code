@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
+  type OfficeSeatRequest,
   type ScopedProjectRef,
   type T3ProjectFile,
   type ThreadGroup,
@@ -119,6 +120,8 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /** The office seat the draft starts in. Omitted, a freshly opened draft has none. */
+      office?: OfficeSeatRequest;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -327,6 +330,11 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }
+        if (!isDraftAlreadyOpen || options?.office !== undefined) {
+          setDraftThreadContext(emptyStoredDraftThread.draftId, {
+            office: options?.office ?? null,
+          });
+        }
         if (
           !isDraftAlreadyOpen ||
           !hasExplicitComposerModelSelection(getComposerDraft(emptyStoredDraftThread.draftId))
@@ -401,6 +409,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         interactionMode: latestActiveDraftThread.interactionMode,
         ...pickExplicitWorkspaceOptions(options),
       });
+      if (options?.office !== undefined) {
+        setDraftThreadContext(currentRouteTarget.draftId, { office: options.office });
+      }
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,
@@ -428,6 +439,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         ...(group ? { group } : {}),
       });
+      if (options?.office !== undefined) {
+        setDraftThreadContext(draftId, { office: options.office });
+      }
       applyStickyState(draftId);
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {

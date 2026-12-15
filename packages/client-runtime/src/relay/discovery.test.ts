@@ -122,8 +122,6 @@ const makeHarness = Effect.fn("RelayDiscoveryTest.makeHarness")(function* () {
     linkEnvironment: () => Effect.die("unused"),
     unlinkEnvironment: () => Effect.die("unused"),
     getT3ChatLink: () => Effect.die("unused"),
-    createT3ChatLinkRequest: () => Effect.die("unused"),
-    unlinkT3Chat: () => Effect.die("unused"),
     listHostRequests: () => Effect.die("unused"),
     approveHostRequest: () => Effect.die("unused"),
     rejectHostRequest: () => Effect.die("unused"),
@@ -524,7 +522,7 @@ describe("RelayEnvironmentDiscovery", () => {
   );
 
   it.effect(
-    "sees a host updated in the background when its T3 Connect registration is unchanged",
+    "sees a host updated in the background when its PolarDex Connect registration is unchanged",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness();

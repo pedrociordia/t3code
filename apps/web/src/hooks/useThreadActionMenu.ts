@@ -4,6 +4,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
+import { openOfficeSeatDialog } from "../components/office/OfficeSeatDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -36,6 +37,7 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { readOfficeDepartments } from "../lib/office";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -149,6 +151,7 @@ export function useThreadActionMenu(input: {
       snooze: configLoaded,
       pinning: configLoaded,
       titleRegeneration: configLoaded,
+      office: readOfficeDepartments(threadRef.environmentId).length > 0,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);
@@ -240,6 +243,9 @@ export function useThreadActionMenu(input: {
       switch (action) {
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });
+          return;
+        case "office-seat":
+          openOfficeSeatDialog({ kind: "thread", thread });
           return;
         case "ungroup":
           void setThreadGroups(ungrouped([thread]));

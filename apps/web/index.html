@@ -52,6 +52,20 @@
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
+          pokedex: {
+            light: {
+              background: "oklch(0.985 0.004 95)",
+              foreground: "oklch(0.235 0.02 262)",
+              accent: "oklch(0.52 0.16 252)",
+              chrome: "oklch(0.985 0.004 95)",
+            },
+            dark: {
+              background: "oklch(0.205 0.012 265)",
+              foreground: "oklch(0.975 0.005 95)",
+              accent: "oklch(0.76 0.125 238)",
+              chrome: "oklch(0.205 0.012 265)",
+            },
+          },
           "t3-chat": {
             light: {
               background: "oklch(0.982446 0.010114 325.653)",
@@ -133,6 +147,7 @@
           "system",
           "light",
           "dark",
+          "pokedex",
           "t3-chat",
           "grove",
           "ocean",
@@ -219,6 +234,7 @@
         };
 
         try {
+          const DEFAULT_THEME_ID = "pokedex";
           const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
@@ -230,7 +246,9 @@
           };
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
           const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+            storedTheme === null
+              ? DEFAULT_THEME_ID
+              : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
           const customTheme = builtInModes ? null : findCustomTheme(themeId);
@@ -246,7 +264,7 @@
             storedTheme === "dark" ||
             storedTheme === "system" ||
             themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
+          const theme = isKnownTheme ? themeId : DEFAULT_THEME_ID;
           const isThemed = isKnownTheme && themeModes !== null;
           const baseAppearance = customTheme ? customTheme.appearance : "light";
           const systemMode = prefersDark ? "dark" : "light";
@@ -262,7 +280,7 @@
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system"
+                : theme === "system" || theme === DEFAULT_THEME_ID
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
@@ -433,21 +451,137 @@
         position: relative;
         z-index: 1;
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
-        width: 96px;
-        height: 96px;
+        gap: 16px;
       }
 
       #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
+        width: 112px;
+        height: 112px;
+        overflow: visible;
+      }
+
+      #boot-shell-name {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .boot-dex-cover {
+        transform: translateY(720px);
+      }
+
+      /* The PolarDex opens once: the base styles are its open state, so nothing moves without it. */
+      @media (prefers-reduced-motion: no-preference) {
+        #boot-shell-logo {
+          animation: boot-dex-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+        }
+
+        #boot-shell-name {
+          animation: boot-dex-fade 320ms ease-out 520ms both;
+        }
+
+        .boot-dex-cover {
+          animation: boot-dex-open 420ms cubic-bezier(0.6, 0, 0.2, 1) 260ms both;
+        }
+
+        .boot-dex-lens {
+          animation: boot-dex-light 260ms ease-out 180ms both;
+        }
+
+        .boot-dex-ring {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: boot-dex-ring 620ms ease-out 260ms both;
+        }
+
+        .boot-dex-led {
+          animation: boot-dex-light 160ms ease-out both;
+        }
+
+        .boot-dex-led:nth-of-type(1) {
+          animation-delay: 380ms;
+        }
+
+        .boot-dex-led:nth-of-type(2) {
+          animation-delay: 480ms;
+        }
+
+        .boot-dex-led:nth-of-type(3) {
+          animation-delay: 580ms;
+        }
+
+        .boot-dex-scan {
+          animation: boot-dex-scan 520ms linear 640ms both;
+        }
+
+        .boot-dex-prompt {
+          animation: boot-dex-fade 1ms linear 760ms both;
+        }
+
+        /* Stops after a while so a slow start does not repaint forever. */
+        .boot-dex-cursor {
+          animation: boot-dex-blink 900ms steps(1, end) 860ms 40 backwards;
+        }
+      }
+
+      @keyframes boot-dex-in {
+        from {
+          opacity: 0;
+          transform: translateY(10px) scale(0.9);
+        }
+      }
+
+      @keyframes boot-dex-fade {
+        from {
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-dex-open {
+        from {
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes boot-dex-light {
+        from {
+          opacity: 0.2;
+        }
+      }
+
+      @keyframes boot-dex-ring {
+        from {
+          opacity: 0.9;
+          transform: scale(0.8);
+        }
+      }
+
+      @keyframes boot-dex-scan {
+        from {
+          opacity: 0.7;
+          transform: translateY(-40px);
+        }
+        to {
+          opacity: 0;
+          transform: translateY(262px);
+        }
+      }
+
+      @keyframes boot-dex-blink {
+        0% {
+          opacity: 0;
+        }
+        50% {
+          opacity: 1;
+        }
       }
 
       #boot-shell-progress {
         position: absolute;
-        top: calc(100% + 8px);
+        top: calc(100% + 16px);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -735,13 +869,97 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>PolarDex</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card">
+          <svg id="boot-shell-logo" viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="boot-dex-body" x2="0" y2="1">
+                <stop stop-color="#F4483F" />
+                <stop offset="1" stop-color="#C9161F" />
+              </linearGradient>
+              <linearGradient id="boot-dex-lid" x2="0" y2="1">
+                <stop stop-color="#FF6A5E" />
+                <stop offset="1" stop-color="#E5352F" />
+              </linearGradient>
+              <radialGradient id="boot-dex-glass" cx="0.36" cy="0.3" r="0.8">
+                <stop stop-color="#A5E9FF" />
+                <stop offset="0.45" stop-color="#2AA7EE" />
+                <stop offset="1" stop-color="#0B4FA8" />
+              </radialGradient>
+              <clipPath id="boot-dex-case"><rect width="1024" height="1024" rx="228" /></clipPath>
+              <clipPath id="boot-dex-screen">
+                <rect x="212" y="566" width="600" height="262" rx="26" />
+              </clipPath>
+            </defs>
+            <g clip-path="url(#boot-dex-case)">
+              <rect width="1024" height="1024" fill="url(#boot-dex-body)" />
+              <path
+                d="M196 508H828A44 44 0 0 1 872 552V856A44 44 0 0 1 828 900H262L152 800V552A44 44 0 0 1 196 508Z"
+                fill="#EEF2F6"
+              />
+              <g clip-path="url(#boot-dex-screen)">
+                <rect x="212" y="566" width="600" height="262" fill="#0E2622" />
+                <g fill="#86EFAC">
+                  <path
+                    class="boot-dex-prompt"
+                    d="M300 606h52v26h26v26h26v26h26v26h-26v26h-26v26h-26v26h-52v-26h26v-26h26v-26h26v-26h-26v-26h-26v-26h-26Z"
+                  />
+                  <rect class="boot-dex-cursor" x="560" y="762" width="182" height="26" />
+                  <rect class="boot-dex-scan" x="212" y="566" width="600" height="40" opacity="0" />
+                </g>
+              </g>
+              <g class="boot-dex-cover">
+                <path d="M0 380H1024V1024H0Z" fill="url(#boot-dex-body)" />
+                <path
+                  d="M392 700h240"
+                  stroke="#7D0A12"
+                  stroke-opacity="0.45"
+                  stroke-width="28"
+                  stroke-linecap="round"
+                />
+              </g>
+              <path d="M0 16H1024V334H600L486 448H0Z" fill="#7D0A12" fill-opacity="0.45" />
+              <path d="M0 0H1024V318H600L486 432H0Z" fill="url(#boot-dex-lid)" />
+              <circle cx="262" cy="216" r="138" fill="#FFF" />
+              <circle cx="262" cy="216" r="108" fill="#0B2A4A" />
+              <g class="boot-dex-lens">
+                <circle cx="262" cy="216" r="108" fill="url(#boot-dex-glass)" />
+                <ellipse
+                  cx="224"
+                  cy="168"
+                  rx="38"
+                  ry="25"
+                  fill="#FFF"
+                  fill-opacity="0.85"
+                  transform="rotate(-32 224 168)"
+                />
+              </g>
+              <g fill="#8E0F17">
+                <circle cx="490" cy="146" r="38" />
+                <circle cx="600" cy="146" r="38" />
+                <circle cx="710" cy="146" r="38" />
+              </g>
+              <g>
+                <circle class="boot-dex-led" cx="490" cy="146" r="28" fill="#FF9A8F" />
+                <circle class="boot-dex-led" cx="600" cy="146" r="28" fill="#FFD84A" />
+                <circle class="boot-dex-led" cx="710" cy="146" r="28" fill="#57D977" />
+              </g>
+            </g>
+            <circle
+              class="boot-dex-ring"
+              cx="262"
+              cy="216"
+              r="210"
+              stroke="#7CD4FF"
+              stroke-width="16"
+              opacity="0"
+            />
+          </svg>
+          <p id="boot-shell-name">PolarDex</p>
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">
@@ -753,7 +971,7 @@
               ><span id="boot-shell-progress-elapsed" aria-hidden="true"></span>
             </p>
             <p id="boot-shell-progress-hint" hidden>
-              This step can take a while with a lot of chat history. T3 Code opens when it's done.
+              This step can take a while with a lot of chat history. PolarDex opens when it's done.
             </p>
           </div>
         </div>

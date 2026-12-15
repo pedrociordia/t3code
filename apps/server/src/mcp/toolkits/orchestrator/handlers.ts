@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type OrchestratorMcpThreadSendResult } from "@t3tools/contracts";
+import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -7,6 +8,7 @@ import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
+import { notifyWhenRunEnds } from "../../runNotice.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -20,6 +22,27 @@ const groupsHidden = Effect.map(
   (scope) => scope.threadGroups !== true,
 );
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
+
+/** A lead or director hears when the thread it just put to work stops, so none is left halfway. */
+const notifyOfficeSuperior = Effect.fn("mcp.notifyOfficeSuperior")(function* (
+  sent: OrchestratorMcpThreadSendResult,
+) {
+  const { threads, caller } = yield* readCaller();
+  const role = caller === undefined ? undefined : resolveOfficeSeat(caller, [])?.role;
+  if (caller === undefined || role === undefined || role === "worker") return;
+  const target = yield* threads
+    .getThreadShell(sent.threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (target?.nestedUnderThreadId !== caller.id) return;
+  yield* notifyWhenRunEnds({
+    callerId: caller.id,
+    threadId: target.id,
+    projectId: target.projectId,
+    runId: sent.runId,
+    link: sent.link,
+    answersFor: true,
+  });
+});
 
 const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
@@ -75,7 +98,7 @@ const handlers = {
         );
       }),
   ),
-  // Claude can start a turn by itself before T3 starts its run, so a live-run check would refuse the mark.
+  // Claude can start a turn by itself before PolarDex starts its run, so a live-run check would refuse the mark.
   t3_background_wait: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();
@@ -225,7 +248,9 @@ const handlers = {
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.sendToThread(scope, input);
+          const sent = yield* service.sendToThread(scope, input);
+          yield* notifyOfficeSuperior(sent);
+          return sent;
         }),
     ),
     // There the thread's parent is here, so only this side can make a follow-up a task.

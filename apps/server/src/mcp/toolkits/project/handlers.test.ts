@@ -505,6 +505,39 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   ),
 );
 
+it.effect("a client opens an office seat with the title and instructions of its department", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      yield* call("t3_thread_launch", {
+        projectId,
+        title: "Contratos",
+        generateTitle: true,
+        message: "Review the contract",
+        office: { role: "worker", departmentId: "legal", customer: "Acme" },
+      });
+      expect(launched[0]).toMatchObject({
+        title: "Wartortle 1 - Contratos [Acme]",
+        titleRenamed: true,
+        office: { role: "worker", departmentId: "legal" },
+      });
+      expect(launched[0]?.generateTitle).toBeUndefined();
+
+      const unknown = yield* call("t3_thread_launch", {
+        projectId,
+        title: "Contratos",
+        office: { role: "worker", departmentId: "nope" },
+      });
+      expect(unknown.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      expect(launched).toHaveLength(1);
+    }),
+  ),
+);
+
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
   Effect.scoped(
     Effect.gen(function* () {

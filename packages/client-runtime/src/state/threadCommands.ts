@@ -57,6 +57,7 @@ import {
   setThreadRuntimeMode,
   setThreadGroup,
   setThreadNest,
+  setThreadOffice,
   setThreadToolOverrides,
   pinThread,
   reorderPinnedThread,
@@ -446,6 +447,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setNest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-nest",
       execute: setThreadNest,
+      scheduler,
+      concurrency,
+    }),
+    setOffice: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-office",
+      execute: setThreadOffice,
       scheduler,
       concurrency,
     }),

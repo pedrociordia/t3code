@@ -35,7 +35,7 @@ const oauthServer = (
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
     readonly discovery?: "standard" | "oidc-appended" | "challenge";
-    /** Metadata past the size T3 reads. */
+    /** Metadata past the size PolarDex reads. */
     readonly oversizedMetadata?: boolean;
   } = {},
 ) =>

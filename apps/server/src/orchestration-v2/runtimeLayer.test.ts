@@ -3339,6 +3339,23 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         DateTime.toEpochMillis(taggedShell.updatedAt),
       );
 
+      const seat = { role: "worker", departmentId: "legal" } as const;
+      const setOffice = (commandId: string, office: typeof seat | null, title?: string) =>
+        orchestrator.dispatch({
+          type: "thread.office.set",
+          commandId: CommandId.make(commandId),
+          threadId,
+          office,
+          ...(title === undefined ? {} : { title }),
+        });
+      yield* setOffice("lifecycle-office", seat, "Wartortle 1 - NDA [Acme]");
+      const seatedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      assert.deepEqual(seatedShell.office, seat);
+      assert.equal(seatedShell.title, "Wartortle 1 - NDA [Acme]");
+      // A plain thread by choice stays `null`: its title must not seat it again.
+      yield* setOffice("lifecycle-office-leave", null, unnestedShell.title);
+      assert.isNull(shellOf(yield* orchestrator.getShellSnapshot()).office);
+
       const group = { id: "handoff", name: "Remote work" };
       const setGroup = (commandId: string, expectedGroup: typeof group | null = null) =>
         orchestrator.dispatch({
@@ -3686,7 +3703,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`restart-${status}-${kind}-continuation`),
           threadId,
           messageId: MessageId.make(`restart-${status}-${kind}-continuation`),
-          text: "Note: the T3 server restarted.",
+          text: "Note: the PolarDex server restarted.",
           attachments: [],
           modelSelection,
           dispatchMode: { type: "start_immediately" },

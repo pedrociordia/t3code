@@ -194,8 +194,6 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     linkEnvironment: unexpected,
     unlinkEnvironment: unexpected,
     getT3ChatLink: unexpected,
-    createT3ChatLinkRequest: unexpected,
-    unlinkT3Chat: unexpected,
     listHostRequests: unexpected,
     approveHostRequest: unexpected,
     rejectHostRequest: unexpected,
@@ -236,7 +234,7 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
           ClientCapabilities.ClientPresentation,
           ClientCapabilities.ClientPresentation.of({
             metadata: {
-              label: "T3 Code Test",
+              label: "PolarDex Test",
               deviceType: "mobile",
               os: "test",
             },
@@ -723,7 +721,7 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect("uses the T3 Connect token on a learned direct address without the relay", () =>
+  it.effect("uses the PolarDex Connect token on a learned direct address without the relay", () =>
     Effect.gen(function* () {
       const cached = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
@@ -899,7 +897,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         for (const [, init] of exchanges) {
           expect(Object.fromEntries(tokenFields(init))).toMatchObject({
             subject_token: BOOTSTRAP.credential,
-            client_label: "T3 Code Test",
+            client_label: "PolarDex Test",
             client_device_type: "mobile",
             client_os: "test",
           });
