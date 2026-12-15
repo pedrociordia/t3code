@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  OfficeDepartmentId,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
@@ -122,6 +123,18 @@ describe("isAutoSettlementCandidate", () => {
         NOW_MS,
       ),
     ).toBe(false);
+  });
+
+  it.each<[string, SettlementShell["office"], boolean]>([
+    ["ASH - Orquestador", undefined, false],
+    ["⚡️ Pikachu - Desarrollo", undefined, false],
+    ["Anything", { role: "director", departmentId: OfficeDepartmentId.make("desarrollo") }, false],
+    ["⚡️ Pikachu - Desarrollo", null, true],
+    ["Raichu 2 - Login", undefined, true],
+  ])("settles %s seated as %j: %s", (title, office, settles) => {
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(shell({ title, office }), NOW_MS),
+    ).toBe(settles);
   });
 
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {

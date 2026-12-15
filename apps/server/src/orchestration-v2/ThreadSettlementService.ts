@@ -1,3 +1,4 @@
+import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -227,6 +228,9 @@ export function isAutoSettlementCandidate(
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
+  // The office's lead and directors wait for work at their desk; only a worker's thread ends.
+  const seat = resolveOfficeSeat(thread, []);
+  if (seat !== null && seat.role !== "worker") return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;

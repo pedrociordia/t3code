@@ -117,13 +117,13 @@ it.effect("a client runs the office: adds a department, moves a worker and reads
       );
 
     expect(
-      yield* call("t3_office_department", { name: "Soporte", directorSpecies: "oddish" }),
+      yield* call("t3_office_department", { name: "Compras", directorSpecies: "oddish" }),
     ).toEqual({
       departments: [
         ...DEFAULT_OFFICE_DEPARTMENTS,
         {
-          id: "soporte",
-          name: "Soporte",
+          id: "compras",
+          name: "Compras",
           emoji: "",
           directorSpecies: "Oddish",
           workerSpecies: "Gloom",

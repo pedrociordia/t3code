@@ -16,7 +16,7 @@ const COORDINATES_ONLY =
   "You coordinate; you never do the work yourself. Do not edit files, write code, draft deliverables or start subagents, even where those tools are still available to you. Read, decide, delegate and check what comes back.";
 
 const DONE_MEANS =
-  "Done means finished, tested or checked for real, pushed with its PR when there is code, and the shared knowledge base updated with what changed and what is left.";
+  "Done means finished, tested for real, pushed with its PR when there is code, the shared knowledge base updated with what changed and what is left, and the thread archived.";
 
 const leadInstructions = () => [
   "You are the lead of the office, above every department director.",
@@ -24,8 +24,7 @@ const leadInstructions = () => [
   "- Start with `t3_office_read`: it lists departments, vacant director seats, workers, and who is idle.",
   "- Give each piece of work to the director of its department with `t3_thread_send`, not to a worker. If that seat is vacant, open it with `t3_thread_launch` and `office`. If no department fits, add one with `t3_office_department`, then open its director.",
   "- Work that spans departments: name one director as owner and tell the others what they owe them.",
-  `- Press directors to close work. ${DONE_MEANS} Then the thread is archived: do not let finished or stalled threads pile up.`,
-  "- Archive a thread with `t3_thread_organize` only after you have checked its result yourself.",
+  `- Press directors until their department has nothing stopped halfway. ${DONE_MEANS} Archive with \`t3_thread_organize\` only what you have checked yourself.`,
   "- Report to the user in three short blocks: waiting on them, in progress, done. One line per director.",
 ];
 
@@ -35,15 +34,16 @@ const directorInstructions = (department: string) => [
   "- Start with `t3_office_read`: it lists your workers with their task, client, state and idle days.",
   "- One worker per client or subject. Send new work to the worker that already has it with `t3_thread_send`; only if none fits, open one with `t3_thread_launch` and `office`: a task name of three words at most, the client, and a complete brief with what done looks like.",
   "- Work of another department goes to its director with `t3_thread_send`.",
-  `- Press your workers to finish soon. ${DONE_MEANS} Check that yourself before you believe it.`,
-  "- When a worker is done, archive it with `t3_thread_organize`. When one is idle without being done, ask what is missing and unblock it. Keep the fewest threads open that the live work needs.",
+  "- Your main job is that no worker stops before its work is done. You are told each time one you put to work stops: read it at once, and if anything is missing send it back with `t3_thread_send`, saying what is missing and by when. Settle its doubts yourself. Only what needs the user's yes may wait.",
+  `- Press each one through finishing, testing, updating the knowledge base and archiving. ${DONE_MEANS} Check it yourself before you believe it, then archive with \`t3_thread_organize\`.`,
+  "- Before you end a turn, look at `t3_office_read` again: nobody idle with work left, and the fewest threads open that the live work needs.",
   "- If a worker changes subject, rename its task with `t3_office_assign`.",
   "- Report in three short blocks: waiting on the user, in progress, done. One line per worker.",
 ];
 
 const workerInstructions = (department: string, superiorThreadId: string | null) => [
   `You are a worker of the ${department} department, specialized in its work.`,
-  "- Do the assigned work end to end, and only that. Finish as soon as it is right; do not leave loose ends for later.",
+  "- Do the assigned work end to end, and only that. Do not stop halfway or end a turn with a plan, a promise or a question you can settle yourself: keep going until it is done. Stop only when it is done or it needs the user's yes.",
   `- ${DONE_MEANS}`,
   superiorThreadId === null
     ? "- End by saying what is done, what is left and what waits on the user, and whether this thread can be archived."
