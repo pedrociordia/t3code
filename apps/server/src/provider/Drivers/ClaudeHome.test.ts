@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
+  makeClaudeCredentialKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
@@ -24,7 +25,10 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
 
         expect(yield* resolveClaudeHomePath({ homePath })).toBe(resolved);
         expect((yield* makeClaudeEnvironment({ homePath })).CLAUDE_CONFIG_DIR).toBe(resolved);
-        expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(`claude:home:${resolved}`);
+        expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(
+          `claude:projects:${path.join(resolved, "projects")}`,
+        );
+        expect(yield* makeClaudeCredentialKey({ homePath })).toBe(`claude:home:${resolved}`);
         expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
           `claude\0${resolved}\0`,
         );
@@ -39,7 +43,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
 
         expect(yield* resolveClaudeHomePath({ homePath: "" }, environment)).toBe(inherited);
         expect(yield* makeClaudeContinuationGroupKey({ homePath: "" }, environment)).toBe(
-          `claude:home:${inherited}`,
+          `claude:projects:${path.join(inherited, "projects")}`,
         );
 
         const explicit = path.resolve(NodeOS.homedir(), ".claude-work");
@@ -47,6 +51,30 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           explicit,
         );
       }),
+    );
+
+    it.effect(
+      "shares the continuation key, not the login, across homes that link one projects folder",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-accounts-" });
+          const first = path.join(root, "first");
+          const second = path.join(root, "second");
+          const third = path.join(root, "third");
+          yield* fileSystem.makeDirectory(path.join(first, "projects"), { recursive: true });
+          yield* fileSystem.makeDirectory(second);
+          yield* fileSystem.symlink(path.join(first, "projects"), path.join(second, "projects"));
+          yield* fileSystem.makeDirectory(path.join(third, "projects"), { recursive: true });
+
+          const firstKey = yield* makeClaudeContinuationGroupKey({ homePath: first });
+          expect(yield* makeClaudeContinuationGroupKey({ homePath: second })).toBe(firstKey);
+          expect(yield* makeClaudeContinuationGroupKey({ homePath: third })).not.toBe(firstKey);
+          expect(yield* makeClaudeCredentialKey({ homePath: second })).not.toBe(
+            yield* makeClaudeCredentialKey({ homePath: first }),
+          );
+        }),
     );
   });
 
