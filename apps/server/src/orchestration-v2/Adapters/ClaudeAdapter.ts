@@ -2905,6 +2905,17 @@ const subagentInstructions =
       },
     });
 
+// The lead and the directors hand work out, so the tools that do it are gone, not just discouraged.
+const OFFICE_COORDINATOR_WITHHELD_TOOLS = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "Agent",
+  "Task",
+  "Workflow",
+];
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2915,6 +2926,8 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  /** The thread's seat in the office: its instructions, and for coordinators fewer tools. */
+  readonly office?: ProviderAdapter.ProviderAdapterRuntimePolicy["office"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -2982,6 +2995,11 @@ export function makeClaudeQueryOptions(input: {
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };
   const selectedTools = input.tools ?? CLAUDE_CODE_PRESET_TOOLS;
+  const coordinates = input.office?.role === "lead" || input.office?.role === "director";
+  const disallowedTools = [
+    ...(input.disallowedTools ?? []),
+    ...(coordinates ? OFFICE_COORDINATOR_WITHHELD_TOOLS : []),
+  ];
   const selectionSettings =
     Object.keys(compiledSelection.settings).length === 0
       ? undefined
@@ -3061,7 +3079,7 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
+    ...(disallowedTools.length === 0 ? {} : { disallowedTools }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
@@ -3097,7 +3115,7 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          runtimePolicy: { cwd: input.cwd, workspace: input.workspace, office: input.office },
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
@@ -4647,9 +4665,12 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  // So are the system prompt and the tools a seat in the office withholds.
+  office?: ProviderAdapter.ProviderAdapterRuntimePolicy["office"],
 ): string {
   return JSON.stringify({
     workspace,
+    office,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -15531,6 +15552,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
+            turnInput.runtimePolicy.office,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -15775,6 +15797,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            ...(turnInput.runtimePolicy.office === undefined
+              ? {}
+              : { office: turnInput.runtimePolicy.office }),
             attachmentsDir,
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.

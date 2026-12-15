@@ -447,6 +447,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  t3_office_read: tool(["Read", "Reading", "Read", "the office"], "thread-list"),
+  t3_office_assign: tool(["Assign", "Assigning", "Assigned", "an office seat"], "thread-update"),
+  t3_office_department: tool(
+    ["Update", "Updating", "Updated", "an office department"],
+    "environment-update",
+  ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),

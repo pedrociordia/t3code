@@ -57,6 +57,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { planSeat, readOffice } from "../../office.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
   loadCaller,
@@ -379,6 +380,18 @@ const launchesThread = McpToolAccess.startsThreads(
           message:
             "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
         });
+      // A retry keeps the seat its first launch took.
+      const seat =
+        input.office === undefined ||
+        (input.clientRequestId !== undefined &&
+          (yield* context.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable))) !==
+            null)
+          ? null
+          : yield* readOffice(context.threads).pipe(
+              Effect.flatMap(({ office, shells }) =>
+                planSeat({ office, shells, request: { ...input.office!, task: input.title } }),
+              ),
+            );
       const projectId =
         input.scratch === true
           ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
@@ -629,9 +642,12 @@ const launchesThread = McpToolAccess.startsThreads(
         commandId,
         threadId,
         projectId,
-        title: firstLineTitle(input.title) ?? input.title,
-        ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
-        ...(input.generateTitle === true ? {} : { titleRenamed: true }),
+        title: firstLineTitle(seat?.title ?? input.title) ?? input.title,
+        ...(seat !== null || input.generateTitle === undefined
+          ? {}
+          : { generateTitle: input.generateTitle }),
+        ...(seat === null && input.generateTitle === true ? {} : { titleRenamed: true }),
+        ...(seat === null ? {} : { office: seat.seat }),
         modelSelection,
         runtimeMode: startedRuntimeMode,
         interactionMode,
@@ -687,9 +703,10 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed) {
-        const nested = yield* SpawnGroup.nestSpawnedThread(context.threads, thread.id, caller.id);
-        if (!nested)
+      const superiorId = seat?.parent?.id ?? caller?.id;
+      if (superiorId !== undefined && !replaying && !result.resumed) {
+        const nested = yield* SpawnGroup.nestSpawnedThread(context.threads, thread.id, superiorId);
+        if (!nested && caller !== undefined)
           yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
             SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
           );

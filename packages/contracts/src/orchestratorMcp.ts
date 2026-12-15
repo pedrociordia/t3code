@@ -52,6 +52,7 @@ import {
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { OfficeSeat } from "./office.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -484,6 +485,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   /** The thread the user's sidebar lists this one under. Absent at the top level. */
   nestedUnderThreadId: Schema.optional(ThreadId),
+  /** The thread's seat in the office. Absent for a plain thread. */
+  office: Schema.optional(OfficeSeat),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
@@ -548,6 +551,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   /** The thread the user's sidebar lists this one under. Absent at the top level. */
   nestedUnderThreadId: Schema.optional(ThreadId),
+  /** The thread's seat in the office. Absent for a plain thread. */
+  office: Schema.optional(OfficeSeat),
   readOnly: OrchestratorMcpThreadReadOnly,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),

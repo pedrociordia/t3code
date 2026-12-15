@@ -1,7 +1,9 @@
 /**
- * Reads who a thread is in the office from its title, which the orchestrator writes: "Ash - Lead",
- * "Pikachu - Engineering" or "Raichu 3 - Close the panel [Acme]". Any other title is a plain thread.
+ * Reads who a thread is in the office from its title: "Ash - Lead", "Pikachu - Engineering" or
+ * "Raichu 3 - Close the panel [Acme]". The title names the seat; `office` on the thread says which
+ * seat it is. Threads from before seats have only the title.
  */
+import type { OfficeDepartment, OfficeRole, OfficeSeat } from "@t3tools/contracts";
 
 export type OfficeSpeciesType =
   | "grass"
@@ -177,22 +179,33 @@ const SPECIES: ReadonlyArray<readonly [name: string, type: OfficeSpeciesType]> =
 
 export const OFFICE_SPECIES_COUNT = SPECIES.length;
 
-const TRAINERS = ["Ash", "Aura"] as const;
-export type OfficeTrainer = (typeof TRAINERS)[number];
+// How many forms each evolution line has, in national order.
+const FAMILY_SIZES = [
+  3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 3, 3, 2, 2, 2, 2, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 2, 3, 2, 2,
+  2, 1, 2, 2, 2, 2, 3, 1, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1,
+  1, 4, 1, 2, 2, 1, 1, 1, 1, 1, 3, 2,
+];
+const FAMILY_OF: ReadonlyArray<number> = FAMILY_SIZES.flatMap((size, family) =>
+  Array.from({ length: size }, () => family),
+);
 
-interface OfficeMember {
+export interface OfficeSpecies {
   readonly name: string;
   /** Zero-based place in national order. */
   readonly species: number;
   readonly type: OfficeSpeciesType;
 }
 
+const TRAINERS = ["Ash", "Aura"] as const;
+export type OfficeTrainer = (typeof TRAINERS)[number];
+
 export type OfficeIdentity =
   | { readonly kind: "trainer"; readonly name: OfficeTrainer; readonly role: string }
-  | (OfficeMember & { readonly kind: "director"; readonly department: string })
-  | (OfficeMember & {
+  | (OfficeSpecies & { readonly kind: "director"; readonly department: string })
+  | (OfficeSpecies & {
       readonly kind: "agent";
-      readonly number: number;
+      /** Null when the thread has a seat but its title gives no number. */
+      readonly number: number | null;
       readonly task: string;
       readonly customer: string | null;
     });
@@ -202,6 +215,19 @@ const trainerByKey = new Map(TRAINERS.map((name) => [nameKey(name), name] as con
 const memberByKey = new Map(
   SPECIES.map(([name, type], species) => [nameKey(name), { name, species, type }] as const),
 );
+
+export const OFFICE_SPECIES: ReadonlyArray<OfficeSpecies> = [...memberByKey.values()];
+
+export function officeSpecies(name: string): OfficeSpecies | null {
+  return memberByKey.get(nameKey(name.trim())) ?? null;
+}
+
+/** Whether two species are forms of the same evolution line. */
+export function sameOfficeFamily(left: string, right: string): boolean {
+  const a = officeSpecies(left);
+  const b = officeSpecies(right);
+  return a !== null && b !== null && FAMILY_OF[a.species] === FAMILY_OF[b.species];
+}
 
 // A leading emoji is decoration; the name, an optional number, then what follows the dash.
 const OFFICE_TITLE = /^[^\p{L}\p{N}]*(\p{L}.*?)(?: (\d{1,4}))? - (\S.*)$/u;
@@ -229,6 +255,110 @@ export function parseOfficeTitle(title: string): OfficeIdentity | null {
   };
 }
 
+export interface ResolvedOfficeSeat {
+  readonly role: OfficeRole;
+  /** Null for the lead, and for a seat whose department no longer exists. */
+  readonly department: OfficeDepartment | null;
+}
+
+/** The seat a thread holds, or null for a plain thread. */
+export function resolveOfficeSeat(
+  thread: { readonly title: string; readonly office?: OfficeSeat | null | undefined },
+  departments: ReadonlyArray<OfficeDepartment>,
+): ResolvedOfficeSeat | null {
+  const seat = thread.office;
+  if (seat === null) return null;
+  if (seat !== undefined) {
+    if (seat.role === "lead") return { role: "lead", department: null };
+    const { departmentId } = seat;
+    return {
+      role: seat.role,
+      department: departments.find((department) => department.id === departmentId) ?? null,
+    };
+  }
+  const identity = parseOfficeTitle(thread.title);
+  if (identity === null) return null;
+  if (identity.kind === "trainer") return { role: "lead", department: null };
+  const department =
+    (identity.kind === "director"
+      ? departments.find(
+          (candidate) => nameKey(candidate.name) === nameKey(identity.department.trim()),
+        )
+      : undefined) ??
+    departments.find(
+      (candidate) =>
+        sameOfficeFamily(candidate.directorSpecies, identity.name) ||
+        sameOfficeFamily(candidate.workerSpecies, identity.name),
+    ) ??
+    null;
+  return { role: identity.kind === "director" ? "director" : "worker", department };
+}
+
+/** The portrait and name a seat shows. A title that names nobody falls back to the department. */
+export function officeIdentityOf(
+  title: string,
+  seat: ResolvedOfficeSeat | null,
+): OfficeIdentity | null {
+  if (seat === null) return null;
+  const named = parseOfficeTitle(title);
+  const kind = OFFICE_IDENTITY_KIND[seat.role];
+  if (named?.kind === kind) return named;
+  if (seat.role === "lead") return { kind: "trainer", name: TRAINERS[0], role: title };
+  const fallback =
+    (named !== null && named.kind !== "trainer" ? officeSpecies(named.name) : null) ??
+    officeSpecies(
+      (seat.role === "director"
+        ? seat.department?.directorSpecies
+        : seat.department?.workerSpecies) ?? "",
+    );
+  if (fallback === null) return null;
+  return seat.role === "director"
+    ? { kind: "director", ...fallback, department: seat.department?.name ?? title }
+    : {
+        kind: "agent",
+        ...fallback,
+        number: null,
+        task: named?.kind === "agent" ? named.task : title,
+        customer: null,
+      };
+}
+
+const OFFICE_IDENTITY_KIND = {
+  lead: "trainer",
+  director: "director",
+  worker: "agent",
+} as const satisfies Record<OfficeRole, OfficeIdentity["kind"]>;
+
+export const OFFICE_LEAD_TITLE = "ASH - Orquestador";
+
+export function officeDirectorTitle(
+  department: Pick<OfficeDepartment, "emoji" | "name" | "directorSpecies">,
+  species: string = department.directorSpecies,
+): string {
+  return `${department.emoji} ${species} - ${department.name}`.trim();
+}
+
+export function officeWorkerTitle(input: {
+  readonly species: string;
+  readonly number: number;
+  readonly task: string;
+  readonly customer?: string | null | undefined;
+}): string {
+  const customer = input.customer?.replace(/[[\]]/g, "").trim();
+  return `${input.species} ${input.number} - ${input.task.trim()}${customer ? ` [${customer}]` : ""}`;
+}
+
+/** The first number no thread of that species uses, counting the titles given. */
+export function nextOfficeNumber(species: string, titles: Iterable<string>): number {
+  let highest = 0;
+  for (const title of titles) {
+    const identity = parseOfficeTitle(title);
+    if (identity?.kind === "agent" && nameKey(identity.name) === nameKey(species))
+      highest = Math.max(highest, identity.number ?? 0);
+  }
+  return highest + 1;
+}
+
 /** The trainer and the directors keep a fixed title, so their row says what they were last asked. */
 export function officeShowsAssignment(title: string): boolean {
   const kind = parseOfficeTitle(title)?.kind;
@@ -253,4 +383,209 @@ export function officeAssignmentExcerpt(message: string): string | null {
   const cut = text.slice(0, OFFICE_ASSIGNMENT_MAX_LENGTH - 1);
   const lastSpace = cut.lastIndexOf(" ");
   return `${cut.slice(0, lastSpace > 0 ? lastSpace : undefined).trimEnd()}…`;
+}
+
+interface OfficeThread {
+  readonly id: string;
+  readonly title: string;
+  readonly office?: OfficeSeat | null | undefined;
+}
+
+export interface OfficeRoom<T> {
+  readonly department: OfficeDepartment;
+  /** Empty while the seat is vacant. Titles alone can name more than one. */
+  readonly directors: ReadonlyArray<T>;
+  readonly workers: ReadonlyArray<T>;
+}
+
+export interface OfficeRoster<T> {
+  readonly leads: ReadonlyArray<T>;
+  readonly rooms: ReadonlyArray<OfficeRoom<T>>;
+  /** Seats whose department no longer exists. */
+  readonly unplaced: ReadonlyArray<T>;
+}
+
+/** Who holds which seat, keeping the order of the threads and departments given. */
+export function officeRoster<T extends Omit<OfficeThread, "id">>(
+  threads: Iterable<T>,
+  departments: ReadonlyArray<OfficeDepartment>,
+): OfficeRoster<T> {
+  const leads: T[] = [];
+  const unplaced: T[] = [];
+  const rooms = departments.map((department) => ({
+    department,
+    directors: [] as T[],
+    workers: [] as T[],
+  }));
+  for (const thread of threads) {
+    const seat = resolveOfficeSeat(thread, departments);
+    if (seat === null) continue;
+    if (seat.role === "lead") {
+      leads.push(thread);
+      continue;
+    }
+    const room = rooms.find(({ department }) => department.id === seat.department?.id);
+    if (room === undefined) unplaced.push(thread);
+    else room[seat.role === "director" ? "directors" : "workers"].push(thread);
+  }
+  return { leads, rooms, unplaced };
+}
+
+export interface OfficeSeatRequest {
+  readonly role: OfficeRole;
+  readonly departmentId?: string | undefined;
+  readonly species?: string | undefined;
+  readonly task?: string | undefined;
+  readonly customer?: string | null | undefined;
+}
+
+export type OfficeSeatPlan<T> =
+  | {
+      readonly problem: null;
+      readonly seat: OfficeSeat;
+      readonly title: string;
+      /** The thread it answers to: the lead for a director, the director for a worker. */
+      readonly parent: T | null;
+    }
+  | { readonly problem: "unknown_department" | "unknown_species" | "missing_task" }
+  | { readonly problem: "seat_taken"; readonly holder: T };
+
+/**
+ * The seat, title and parent a request gives a thread. `current` is the thread when it exists:
+ * what the request leaves out stays as it was, except the species of a thread that moves to
+ * another department.
+ */
+export function planOfficeSeat<T extends OfficeThread>(input: {
+  readonly request: OfficeSeatRequest;
+  readonly departments: ReadonlyArray<OfficeDepartment>;
+  readonly threads: ReadonlyArray<T>;
+  readonly current?: T | undefined;
+}): OfficeSeatPlan<T> {
+  const { request, departments, current } = input;
+  const others = input.threads.filter((thread) => thread.id !== current?.id);
+  const roster = officeRoster(others, departments);
+  if (request.role === "lead") {
+    const holder = roster.leads[0];
+    return holder === undefined
+      ? { problem: null, seat: { role: "lead" }, title: OFFICE_LEAD_TITLE, parent: null }
+      : { problem: "seat_taken", holder };
+  }
+  const currentSeat = current === undefined ? null : resolveOfficeSeat(current, departments);
+  const departmentId = request.departmentId ?? currentSeat?.department?.id;
+  const room = roster.rooms.find(({ department }) => department.id === departmentId);
+  if (room === undefined) return { problem: "unknown_department" };
+  const { department } = room;
+  const requested = request.species === undefined ? undefined : officeSpecies(request.species);
+  if (requested === null) return { problem: "unknown_species" };
+  const identity = current === undefined ? null : officeIdentityOf(current.title, currentSeat);
+  const kept =
+    identity !== null &&
+    identity.kind !== "trainer" &&
+    currentSeat?.role === request.role &&
+    currentSeat.department?.id === department.id
+      ? identity
+      : null;
+  if (request.role === "director") {
+    const holder = room.directors[0];
+    if (holder !== undefined) return { problem: "seat_taken", holder };
+    return {
+      problem: null,
+      seat: { role: "director", departmentId: department.id },
+      title: officeDirectorTitle(
+        department,
+        requested?.name ?? kept?.name ?? department.directorSpecies,
+      ),
+      parent: roster.leads[0] ?? null,
+    };
+  }
+  const worker = identity?.kind === "agent" ? identity : null;
+  const task = request.task?.trim() || worker?.task || (identity === null ? current?.title : "");
+  if (!task) return { problem: "missing_task" };
+  const species = requested?.name ?? kept?.name ?? department.workerSpecies;
+  const number =
+    worker?.number != null && worker.name === species
+      ? worker.number
+      : nextOfficeNumber(
+          species,
+          others.map(({ title }) => title),
+        );
+  return {
+    problem: null,
+    seat: { role: "worker", departmentId: department.id },
+    title: officeWorkerTitle({
+      species,
+      number,
+      task,
+      customer: request.customer === undefined ? worker?.customer : request.customer,
+    }),
+    parent: room.directors[0] ?? null,
+  };
+}
+
+/** The title a thread keeps when it leaves the office: a worker's task, anyone else's as it is. */
+export function officeLeaveTitle(title: string): string {
+  const identity = parseOfficeTitle(title);
+  return identity?.kind === "agent" ? identity.task : title;
+}
+
+/** The next form of a species, or the species itself when it is the last one. */
+export function nextOfficeForm(name: string): string {
+  const species = officeSpecies(name);
+  if (species === null) return name;
+  const next = OFFICE_SPECIES[species.species + 1];
+  return next !== undefined && FAMILY_OF[next.species] === FAMILY_OF[species.species]
+    ? next.name
+    : species.name;
+}
+
+const departmentUses = (department: OfficeDepartment, name: string) =>
+  sameOfficeFamily(department.directorSpecies, name) ||
+  sameOfficeFamily(department.workerSpecies, name);
+
+/** The first form of every family no department uses yet. */
+export function freeOfficeSpecies(
+  departments: ReadonlyArray<OfficeDepartment>,
+): ReadonlyArray<OfficeSpecies> {
+  return OFFICE_SPECIES.filter(
+    ({ name, species }) =>
+      FAMILY_OF[species] !== FAMILY_OF[species - 1] &&
+      !departments.some((department) => departmentUses(department, name)),
+  );
+}
+
+export type OfficeDepartmentProblem = "unknown_species" | "species_taken" | "name_taken";
+
+/** Departments need their own family and name: a title alone has to say which one it means. */
+export function officeDepartmentProblem(
+  candidate: OfficeDepartment,
+  departments: ReadonlyArray<OfficeDepartment>,
+): OfficeDepartmentProblem | null {
+  const names = [candidate.directorSpecies, candidate.workerSpecies];
+  if (names.some((name) => officeSpecies(name) === null)) return "unknown_species";
+  const others = departments.filter(({ id }) => id !== candidate.id);
+  if (others.some((other) => names.some((name) => departmentUses(other, name))))
+    return "species_taken";
+  return others.some(({ name }) => nameKey(name.trim()) === nameKey(candidate.name.trim()))
+    ? "name_taken"
+    : null;
+}
+
+/** A department id made from its name that no other department has. */
+export function officeDepartmentIdFrom(
+  name: string,
+  departments: ReadonlyArray<Pick<OfficeDepartment, "id">>,
+): string {
+  const base =
+    name
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 36)
+      .replace(/^-+|-+$/g, "") || "departamento";
+  const taken = new Set(departments.map(({ id }) => id));
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
 }

@@ -27,6 +27,7 @@ import {
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
+  type OfficeSeat,
   type ThreadGroup,
   type ThreadId,
   type ThreadToolOverrides,
@@ -188,6 +189,13 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
 export interface SetThreadNestInput extends ThreadCommandInput {
   /** The thread to list under, or null to list at the top level again. */
   readonly parentThreadId: ThreadId | null;
+}
+
+export interface SetThreadOfficeInput extends ThreadCommandInput {
+  /** The seat to hold, or null to leave the office. */
+  readonly office: OfficeSeat | null;
+  /** The title that goes with the seat. Omitted keeps the current one. */
+  readonly title?: string;
 }
 
 interface StartThreadBootstrap {
@@ -885,6 +893,18 @@ export const setThreadNest = Effect.fn("EnvironmentCommands.setThreadNest")(func
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     parentThreadId: input.parentThreadId,
+  });
+});
+
+export const setThreadOffice = Effect.fn("EnvironmentCommands.setThreadOffice")(function* (
+  input: SetThreadOfficeInput,
+) {
+  return yield* dispatch({
+    type: "thread.office.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    office: input.office,
+    ...(input.title === undefined ? {} : { title: input.title }),
   });
 });
 

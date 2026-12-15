@@ -67,6 +67,7 @@ import {
   OrchestrationGetTurnDiffResult,
 } from "./checkpointDiff.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { OfficeSeat } from "./office.ts";
 import { ThreadIssueKey, ThreadIssueLink, ThreadIssueLinkSource } from "./issue.ts";
 import {
   ThreadLinkedPullRequest,
@@ -657,6 +658,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
    * `lineage`, it only organizes thread lists and can change. Absent or null: a top-level row.
    */
   nestedUnderThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  /**
+   * The thread's seat in the office. Absent: threads from before seats, read from their title.
+   * Null: a plain thread, whatever its title says.
+   */
+  office: Schema.optional(Schema.NullOr(OfficeSeat)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
@@ -2779,6 +2785,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   tags: Schema.optional(StoredThreadTags),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   nestedUnderThreadId: OrchestrationV2AppThread.fields.nestedUnderThreadId,
+  office: OrchestrationV2AppThread.fields.office,
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2871,6 +2878,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   tags: OrchestrationV2ThreadShell.fields.tags,
   group: OrchestrationV2ThreadShell.fields.group,
   nestedUnderThreadId: OrchestrationV2ThreadShell.fields.nestedUnderThreadId,
+  office: OrchestrationV2ThreadShell.fields.office,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
@@ -3545,6 +3553,7 @@ export const OrchestrationV2Command = Schema.Union([
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
+    office: Schema.optional(Schema.NullOr(OfficeSeat)),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this; a client's thread.create never carries one. */
@@ -3682,6 +3691,14 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     parentThreadId: Schema.NullOr(ThreadId),
+  }),
+  Schema.Struct({
+    /** Seats the thread in the office, or makes it a plain thread (null). `title` names the seat. */
+    type: Schema.Literal("thread.office.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    office: Schema.NullOr(OfficeSeat),
+    title: Schema.optional(TrimmedNonEmptyString),
   }),
   Schema.Struct({
     /** Replaces the thread's tool switches; the next turn starts a session with them. */

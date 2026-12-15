@@ -1137,6 +1137,7 @@ function listItemFromShell(
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
     ...(shell.nestedUnderThreadId ? { nestedUnderThreadId: shell.nestedUnderThreadId } : {}),
+    ...(shell.office ? { office: shell.office } : {}),
     ...orchestratorMcpThreadReadOnly(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
     itemCount: shell.visibleItemCount,
@@ -1225,6 +1226,7 @@ function threadDetail(
     ...(projection.thread.nestedUnderThreadId
       ? { nestedUnderThreadId: projection.thread.nestedUnderThreadId }
       : {}),
+    ...(projection.thread.office ? { office: projection.thread.office } : {}),
     ...orchestratorMcpThreadReadOnly(projection.thread),
     ...(projection.thread.delegatedFrom == null
       ? {}

@@ -4,6 +4,8 @@ import {
   GitRefName,
   NonNegativeInt,
   ModelSelection,
+  OfficeDepartmentId,
+  OfficeRole,
   PROJECT_TRACKED_FOLDERS_MAX,
   TrimmedNonEmptyString,
   ThreadId,
@@ -174,6 +176,17 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     title: TrimmedNonEmptyString,
+    office: Schema.optional(
+      Schema.Struct({
+        role: OfficeRole,
+        departmentId: Schema.optional(OfficeDepartmentId),
+        species: Schema.optional(TrimmedNonEmptyString),
+        customer: Schema.optional(TrimmedNonEmptyString),
+      }).annotate({
+        description:
+          "Opens an office seat from `t3_office_read`. T3 writes the title: for a worker, `title` is its task in three words at most.",
+      }),
+    ),
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),

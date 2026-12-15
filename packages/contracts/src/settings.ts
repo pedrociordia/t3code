@@ -1,3 +1,4 @@
+import { OfficeDepartments, OfficeSettings } from "./office.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1605,6 +1606,7 @@ export const ServerSettings = Schema.Struct({
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   accountRotation: AccountRotationSettings,
+  office: OfficeSettings,
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2357,6 +2359,12 @@ export const ServerSettingsPatch = Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
       thresholdPercent: Schema.optionalKey(AccountRotationThresholdPercent),
       instanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+    }),
+  ),
+  office: Schema.optionalKey(
+    Schema.Struct({
+      departments: Schema.optionalKey(OfficeDepartments),
+      leadSkills: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
     }),
   ),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),

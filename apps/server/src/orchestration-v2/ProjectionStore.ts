@@ -2436,6 +2436,7 @@ export function threadShellFromProjection(
     ...(projection.thread.nestedUnderThreadId
       ? { nestedUnderThreadId: projection.thread.nestedUnderThreadId }
       : {}),
+    ...(projection.thread.office === undefined ? {} : { office: projection.thread.office }),
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
     ...(projection.thread.toolOverrides === undefined
       ? {}
@@ -2722,6 +2723,7 @@ function shellFromState(input: {
     ...(input.state.thread.nestedUnderThreadId
       ? { nestedUnderThreadId: input.state.thread.nestedUnderThreadId }
       : {}),
+    ...(input.state.thread.office === undefined ? {} : { office: input.state.thread.office }),
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
     ...(input.state.thread.toolOverrides === undefined
       ? {}

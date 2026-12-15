@@ -1,10 +1,16 @@
+import { DEFAULT_OFFICE_DEPARTMENTS, type OfficeSeat } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   OFFICE_ASSIGNMENT_MAX_LENGTH,
   OFFICE_SPECIES_COUNT,
   officeAssignmentExcerpt,
+  officeDepartmentIdFrom,
+  officeDepartmentProblem,
+  officeLeaveTitle,
   parseOfficeTitle,
+  planOfficeSeat,
+  resolveOfficeSeat,
 } from "./officeIdentity.ts";
 
 describe("parseOfficeTitle", () => {
@@ -56,5 +62,82 @@ describe("officeAssignmentExcerpt", () => {
     const long = officeAssignmentExcerpt("word ".repeat(80));
     expect(long).toMatch(/word…$/);
     expect(long!.length).toBeLessThanOrEqual(OFFICE_ASSIGNMENT_MAX_LENGTH);
+  });
+});
+
+describe("office seats", () => {
+  const departments = DEFAULT_OFFICE_DEPARTMENTS;
+  const thread = (id: string, title: string, office?: OfficeSeat | null) => ({ id, title, office });
+  const lead = thread("lead", "ASH - Orquestador");
+  const director = thread("director", "🔥 Charmander - Marketing");
+  const worker = thread("worker", "Charmeleon 2 - RR.SS [Acme]");
+
+  it("lets the stored seat win over the title, and the title decide where none is stored", () => {
+    expect(resolveOfficeSeat(worker, departments)).toMatchObject({
+      role: "worker",
+      department: { id: "marketing" },
+    });
+    expect(resolveOfficeSeat({ ...worker, office: null }, departments)).toBeNull();
+    expect(
+      resolveOfficeSeat(
+        { ...worker, office: { role: "director", departmentId: "seo" } },
+        departments,
+      ),
+    ).toMatchObject({ role: "director", department: { id: "seo" } });
+  });
+
+  it("numbers a new worker after its siblings and puts it under its director", () => {
+    expect(
+      planOfficeSeat({
+        request: { role: "worker", departmentId: "marketing", task: "Ads", customer: "Globex" },
+        departments,
+        threads: [lead, director, worker],
+      }),
+    ).toEqual({
+      problem: null,
+      seat: { role: "worker", departmentId: "marketing" },
+      title: "Charmeleon 3 - Ads [Globex]",
+      parent: director,
+    });
+  });
+
+  it("moves a worker to another department with its task, client and that department's species", () => {
+    const plan = (request: Parameters<typeof planOfficeSeat>[0]["request"]) =>
+      planOfficeSeat({ request, departments, threads: [lead, director, worker], current: worker });
+    expect(plan({ role: "worker", departmentId: "legal" })).toMatchObject({
+      title: "Wartortle 1 - RR.SS [Acme]",
+      parent: null,
+    });
+    expect(plan({ role: "worker", species: "blastoise" })).toMatchObject({
+      seat: { departmentId: "marketing" },
+      title: "Blastoise 1 - RR.SS [Acme]",
+    });
+    expect(plan({ role: "worker", task: "Reels", customer: "" })).toMatchObject({
+      title: "Charmeleon 2 - Reels",
+    });
+    expect(plan({ role: "director" })).toMatchObject({ problem: "seat_taken", holder: director });
+    expect(plan({ role: "lead" })).toMatchObject({ problem: "seat_taken", holder: lead });
+    expect(officeLeaveTitle(worker.title)).toBe("RR.SS");
+  });
+
+  it("keeps each department's name and Pokémon family its own", () => {
+    const candidate = {
+      id: officeDepartmentIdFrom("Atención al cliente", departments),
+      name: "Atención al cliente",
+      emoji: "🌱",
+      directorSpecies: "Oddish",
+      workerSpecies: "Gloom",
+      skills: [],
+      instructions: "",
+    };
+    expect(candidate.id).toBe("atencion-al-cliente");
+    expect(officeDepartmentIdFrom("Legal", departments)).toBe("legal-2");
+    expect(officeDepartmentProblem(candidate, departments)).toBeNull();
+    expect(officeDepartmentProblem({ ...candidate, workerSpecies: "Blastoise" }, departments)).toBe(
+      "species_taken",
+    );
+    expect(officeDepartmentProblem({ ...candidate, name: "legal" }, departments)).toBe(
+      "name_taken",
+    );
   });
 });

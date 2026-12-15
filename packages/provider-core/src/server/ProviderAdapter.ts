@@ -6,6 +6,7 @@ import {
   MessageId,
   ModelSelection,
   NodeId,
+  OfficeRole,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
@@ -74,6 +75,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
+  /** Set when the thread holds a seat in the office. Adapters that can will also withhold tools by role. */
+  office: Schema.optional(Schema.Struct({ role: OfficeRole, instructions: Schema.String })),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
 
