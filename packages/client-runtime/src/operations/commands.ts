@@ -210,6 +210,10 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    /** The office seat it starts in. `title` is then the seat's, and is not generated over. */
+    readonly office?: OfficeSeat;
+    /** The thread it is listed under. */
+    readonly nestUnderThreadId?: ThreadId;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -973,13 +977,17 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       ...(bootstrap === undefined ? { reuseExistingThread: true } : {}),
       projectId: thread.projectId,
-      title: input.titleSeed ?? thread.title,
-      generateTitle: input.titleSeed !== undefined,
+      title: bootstrap?.office ? thread.title : (input.titleSeed ?? thread.title),
+      generateTitle: bootstrap?.office === undefined && input.titleSeed !== undefined,
       modelSelection: input.modelSelection ?? thread.modelSelection,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.office === undefined ? {} : { office: bootstrap.office }),
+      ...(bootstrap?.nestUnderThreadId === undefined
+        ? {}
+        : { nestUnderThreadId: bootstrap.nestUnderThreadId }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

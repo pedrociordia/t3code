@@ -4513,6 +4513,10 @@ export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2Archive
 
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
+  /** Starts the thread in an office seat; `title` is then the seat's and stays. */
+  office: Schema.optional(OfficeSeat),
+  /** Lists the new thread under this one. */
+  nestUnderThreadId: Schema.optional(ThreadId),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),

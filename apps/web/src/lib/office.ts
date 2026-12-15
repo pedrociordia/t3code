@@ -1,0 +1,83 @@
+import type { EnvironmentId, OfficeDepartment, OfficeSeatRequest } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  type OfficeIdentity,
+  type OfficeSeatPlan,
+  officeIdentityOf,
+  planOfficeSeat,
+  resolveOfficeSeat,
+} from "@t3tools/shared/officeIdentity";
+import { type M, msg } from "gt-react";
+
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readThreadShells, useServerConfigs } from "../state/entities";
+import { environmentServerConfigsAtom } from "../state/server";
+
+const NO_DEPARTMENTS: ReadonlyArray<OfficeDepartment> = [];
+
+export function readOfficeDepartments(
+  environmentId: EnvironmentId,
+): ReadonlyArray<OfficeDepartment> {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings.office
+      .departments ?? NO_DEPARTMENTS
+  );
+}
+
+export function useOfficeDepartments(
+  environmentId: EnvironmentId | null,
+): ReadonlyArray<OfficeDepartment> {
+  const configs = useServerConfigs();
+  return environmentId === null
+    ? NO_DEPARTMENTS
+    : (configs.get(environmentId)?.settings.office.departments ?? NO_DEPARTMENTS);
+}
+
+/** Threads that can hold a seat on this machine: archiving one frees its seat. */
+export const officeThreads = (
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  environmentId: EnvironmentId | null,
+): ReadonlyArray<EnvironmentThreadShell> =>
+  threads.filter((thread) => thread.environmentId === environmentId && thread.archivedAt === null);
+
+/** Who a thread is in the office, or null when it is a chat outside it. */
+export const officeIdentityOfThread = (
+  thread: Pick<EnvironmentThreadShell, "title" | "office">,
+  departments: ReadonlyArray<OfficeDepartment>,
+): OfficeIdentity | null => officeIdentityOf(thread.title, resolveOfficeSeat(thread, departments));
+
+/** Plans a seat against the office as it is now. */
+export const planSeat = (
+  environmentId: EnvironmentId,
+  request: OfficeSeatRequest,
+  current?: EnvironmentThreadShell,
+  departments = readOfficeDepartments(environmentId),
+): OfficeSeatPlan<EnvironmentThreadShell> =>
+  planOfficeSeat({
+    request,
+    departments,
+    threads: officeThreads(readThreadShells(), environmentId),
+    current,
+  });
+
+export const OFFICE_DEPARTMENT_PROBLEMS = {
+  unknown_species: msg("Choose a Pokémon."),
+  species_taken: msg("Another department uses that Pokémon's family."),
+  name_taken: msg("Another department has that name."),
+};
+
+export function officeSeatProblemMessage(
+  plan: Exclude<OfficeSeatPlan<{ readonly title: string }>, { readonly problem: null }>,
+  m: M,
+): string {
+  switch (plan.problem) {
+    case "seat_taken":
+      return m(msg`${{ title: plan.holder.title }} already has that seat. Archive it to free it.`);
+    case "unknown_department":
+      return m(msg("Choose a department."));
+    case "unknown_species":
+      return m(msg("Choose a Pokémon."));
+    case "missing_task":
+      return m(msg("Say in a few words what this thread will do."));
+  }
+}

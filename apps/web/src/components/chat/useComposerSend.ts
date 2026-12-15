@@ -168,6 +168,7 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
+import { officeSeatProblemMessage, planSeat } from "../../lib/office";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
@@ -1023,6 +1024,28 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    const seatRequest = isLocalDraftThread ? draftThread?.office : undefined;
+    if (seatRequest !== undefined && multipleModelSelections !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Choose one model")),
+          description: m(msg("An office seat holds one thread, so it can't go to several models.")),
+        }),
+      );
+      return;
+    }
+    const seat = seatRequest === undefined ? null : planSeat(environmentId, seatRequest);
+    if (seat !== null && seat.problem !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Choose another seat")),
+          description: officeSeatProblemMessage(seat, m),
+        }),
+      );
+      return;
+    }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
       prompt: promptForSend,
@@ -1562,7 +1585,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    const title = deriveComposerSendTitle(sendSnapshot, m);
+    const title = seat?.title ?? deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1645,6 +1668,8 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(seat === null ? {} : { office: seat.seat }),
+                      ...(seat?.parent ? { nestUnderThreadId: seat.parent.id } : {}),
                     },
                   }
                 : {

@@ -4,6 +4,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
+import { openOfficeSeatDialog } from "../components/office/OfficeSeatDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -240,6 +241,9 @@ export function useThreadActionMenu(input: {
       switch (action) {
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });
+          return;
+        case "office-seat":
+          openOfficeSeatDialog({ kind: "thread", thread });
           return;
         case "ungroup":
           void setThreadGroups(ungrouped([thread]));

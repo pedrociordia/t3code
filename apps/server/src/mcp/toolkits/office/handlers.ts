@@ -84,7 +84,12 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
           });
         const plan =
           role === "none"
-            ? { seat: null, title: officeLeaveTitle(current.title), parent: null }
+            ? {
+                seat: null,
+                title: officeLeaveTitle(current.title),
+                parent: null,
+                moved: current.office !== null,
+              }
             : yield* planSeat({ office, shells, current, request: { ...request, role } });
         yield* threads
           .dispatch({
@@ -95,18 +100,19 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
             title: plan.title,
           })
           .pipe(Effect.mapError(dispatchFailure));
-        const nested =
-          plan.parent !== null &&
+        const currentParentId = current.nestedUnderThreadId ?? null;
+        const parentThreadId = plan.moved ? (plan.parent?.id ?? null) : currentParentId;
+        const listed =
+          parentThreadId === currentParentId ||
           (yield* answerTo(threads, {
             commandId: yield* newCommandId(),
             threadId,
-            parentThreadId: plan.parent.id,
+            parentThreadId,
           }));
         return {
           threadId,
           title: plan.title,
-          parentThreadId:
-            nested && plan.parent !== null ? plan.parent.id : (current.nestedUnderThreadId ?? null),
+          parentThreadId: listed ? parentThreadId : currentParentId,
         };
       }),
   ),

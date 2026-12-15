@@ -3,7 +3,12 @@
  * "Raichu 3 - Close the panel [Acme]". The title names the seat; `office` on the thread says which
  * seat it is. Threads from before seats have only the title.
  */
-import type { OfficeDepartment, OfficeRole, OfficeSeat } from "@t3tools/contracts";
+import type {
+  OfficeDepartment,
+  OfficeRole,
+  OfficeSeat,
+  OfficeSeatRequest,
+} from "@t3tools/contracts";
 
 export type OfficeSpeciesType =
   | "grass"
@@ -431,14 +436,6 @@ export function officeRoster<T extends Omit<OfficeThread, "id">>(
   return { leads, rooms, unplaced };
 }
 
-export interface OfficeSeatRequest {
-  readonly role: OfficeRole;
-  readonly departmentId?: string | undefined;
-  readonly species?: string | undefined;
-  readonly task?: string | undefined;
-  readonly customer?: string | null | undefined;
-}
-
 export type OfficeSeatPlan<T> =
   | {
       readonly problem: null;
@@ -446,6 +443,8 @@ export type OfficeSeatPlan<T> =
       readonly title: string;
       /** The thread it answers to: the lead for a director, the director for a worker. */
       readonly parent: T | null;
+      /** False when the thread keeps its role and department, so it stays where it is listed. */
+      readonly moved: boolean;
     }
   | { readonly problem: "unknown_department" | "unknown_species" | "missing_task" }
   | { readonly problem: "seat_taken"; readonly holder: T };
@@ -463,14 +462,20 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
 }): OfficeSeatPlan<T> {
   const { request, departments, current } = input;
   const others = input.threads.filter((thread) => thread.id !== current?.id);
+  const currentSeat = current === undefined ? null : resolveOfficeSeat(current, departments);
   const roster = officeRoster(others, departments);
   if (request.role === "lead") {
     const holder = roster.leads[0];
     return holder === undefined
-      ? { problem: null, seat: { role: "lead" }, title: OFFICE_LEAD_TITLE, parent: null }
+      ? {
+          problem: null,
+          seat: { role: "lead" },
+          title: OFFICE_LEAD_TITLE,
+          parent: null,
+          moved: currentSeat?.role !== "lead",
+        }
       : { problem: "seat_taken", holder };
   }
-  const currentSeat = current === undefined ? null : resolveOfficeSeat(current, departments);
   const departmentId = request.departmentId ?? currentSeat?.department?.id;
   const room = roster.rooms.find(({ department }) => department.id === departmentId);
   if (room === undefined) return { problem: "unknown_department" };
@@ -478,13 +483,8 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
   const requested = request.species === undefined ? undefined : officeSpecies(request.species);
   if (requested === null) return { problem: "unknown_species" };
   const identity = current === undefined ? null : officeIdentityOf(current.title, currentSeat);
-  const kept =
-    identity !== null &&
-    identity.kind !== "trainer" &&
-    currentSeat?.role === request.role &&
-    currentSeat.department?.id === department.id
-      ? identity
-      : null;
+  const moved = currentSeat?.role !== request.role || currentSeat.department?.id !== department.id;
+  const kept = identity !== null && identity.kind !== "trainer" && !moved ? identity : null;
   if (request.role === "director") {
     const holder = room.directors[0];
     if (holder !== undefined) return { problem: "seat_taken", holder };
@@ -496,6 +496,7 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
         requested?.name ?? kept?.name ?? department.directorSpecies,
       ),
       parent: roster.leads[0] ?? null,
+      moved,
     };
   }
   const worker = identity?.kind === "agent" ? identity : null;
@@ -519,6 +520,7 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
       customer: request.customer === undefined ? worker?.customer : request.customer,
     }),
     parent: room.directors[0] ?? null,
+    moved,
   };
 }
 

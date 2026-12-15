@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
+import * as SpawnGroup from "./mcp/spawnGroup.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
@@ -3773,6 +3774,9 @@ const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
+                        ...(input.office === undefined
+                          ? {}
+                          : { office: input.office, titleRenamed: true }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -3793,6 +3797,15 @@ const layerWsRpc = (
                     }).pipe(Effect.provide(intakeContext)),
                   )
                   .pipe(
+                    Effect.tap((result) =>
+                      input.nestUnderThreadId === undefined || result.resumed
+                        ? Effect.void
+                        : SpawnGroup.nestSpawnedThread(
+                            threadManagement,
+                            result.projection.thread.id,
+                            input.nestUnderThreadId,
+                          ),
+                    ),
                     // A resumed launch is a retry of one already counted.
                     Effect.tap((result) =>
                       result.resumed

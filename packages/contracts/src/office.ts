@@ -34,6 +34,16 @@ export const sameOfficeSeat = (
     left.role === right.role &&
     (left.role === "lead" || right.role === "lead" || left.departmentId === right.departmentId));
 
+/** What someone picks for a thread. Its title, number and superior are worked out from the office. */
+export const OfficeSeatRequest = Schema.Struct({
+  role: OfficeRole,
+  departmentId: Schema.optional(Schema.String),
+  species: Schema.optional(Schema.String),
+  task: Schema.optional(Schema.String),
+  customer: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type OfficeSeatRequest = typeof OfficeSeatRequest.Type;
+
 export const OFFICE_DEPARTMENTS_MAX = 24;
 export const OFFICE_INSTRUCTIONS_MAX_LENGTH = 2_000;
 

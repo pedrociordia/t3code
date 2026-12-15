@@ -264,6 +264,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "./ThreadGroupDialog";
+import { openOfficeSeatDialog } from "./office/OfficeSeatDialog";
 import {
   outlineGroupId,
   outlineSection,
@@ -3459,6 +3460,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
+            return;
+          case "office-seat":
+            openOfficeSeatDialog({ kind: "thread", thread });
             return;
           case "ungroup":
             void setThreadGroups(ungrouped([thread]));

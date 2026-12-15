@@ -1,10 +1,11 @@
 import {
+  type OfficeSeatRequest,
   type OfficeSettings,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
-import { type OfficeSeatRequest, planOfficeSeat } from "@t3tools/shared/officeIdentity";
+import { planOfficeSeat } from "@t3tools/shared/officeIdentity";
 import * as Effect from "effect/Effect";
 
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -70,7 +71,7 @@ export const answerTo = (
       { readonly type: "thread.nest.set" }
     >,
     "commandId"
-  > & { readonly threadId: ThreadId; readonly parentThreadId: ThreadId },
+  > & { readonly threadId: ThreadId; readonly parentThreadId: ThreadId | null },
 ) =>
   threads.dispatch({ type: "thread.nest.set", ...input }).pipe(
     Effect.as(true),

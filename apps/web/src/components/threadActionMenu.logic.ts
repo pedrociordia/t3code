@@ -28,6 +28,7 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | "office-seat"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -420,6 +421,7 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    { id: "office-seat" as const, label: resolve(msg("Office seat…")) },
     ...(state.grouped !== undefined
       ? [
           {

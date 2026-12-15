@@ -98,6 +98,7 @@ describe("office seats", () => {
       seat: { role: "worker", departmentId: "marketing" },
       title: "Charmeleon 3 - Ads [Globex]",
       parent: director,
+      moved: true,
     });
   });
 
@@ -110,6 +111,7 @@ describe("office seats", () => {
     });
     expect(plan({ role: "worker", species: "blastoise" })).toMatchObject({
       seat: { departmentId: "marketing" },
+      moved: false,
       title: "Blastoise 1 - RR.SS [Acme]",
     });
     expect(plan({ role: "worker", task: "Reels", customer: "" })).toMatchObject({
