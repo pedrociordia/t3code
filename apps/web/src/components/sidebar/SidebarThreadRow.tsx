@@ -1,5 +1,4 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
-import { parseOfficeTitle } from "@t3tools/shared/officeIdentity";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -8,6 +7,8 @@ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
+import { officeIdentityOfThread, useOfficeDepartments } from "../../lib/office";
+import type { OfficeRoomEdge } from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -767,6 +768,9 @@ type SidebarThreadRowProps = {
   /** Every thread listed under this row. */
   nestedCount?: number | undefined;
   nestCollapsed?: boolean | undefined;
+  /** The office room the row draws in: its department's color, and where the row sits in it. */
+  roomTint?: ProjectIconColor | undefined;
+  roomEdge?: OfficeRoomEdge | undefined;
   onToggleNest?: ((threadKey: string) => void) | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
@@ -956,7 +960,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     };
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
-  const office = parseOfficeTitle(thread.title);
+  const office = officeIdentityOfThread(thread, useOfficeDepartments(thread.environmentId));
   // The portrait stands in for the emoji a director's title starts with.
   const displayTitle =
     office?.kind === "director" ? `${office.name} - ${office.department}` : thread.title;
@@ -1347,6 +1351,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const nestStyle = props.nestDepth
     ? { paddingInlineStart: `calc(var(--spacing) * ${4 * Math.min(props.nestDepth, 4)})` }
     : undefined;
+  // Rows of a room meet, so its color reads as one floor with no seams between them.
+  const roomClassName =
+    props.roomTint && props.roomEdge && !sortable?.isDragging
+      ? cn(
+          "relative isolate before:absolute before:inset-x-0 before:top-0 before:bottom-0 before:-z-10",
+          projectIconTintClassName(props.roomTint),
+          (props.roomEdge === "first" || props.roomEdge === "only") &&
+            "pt-1.5 before:top-1 before:rounded-t-lg",
+          (props.roomEdge === "middle" || props.roomEdge === "last") && "-mt-px pt-0.75",
+          (props.roomEdge === "last" || props.roomEdge === "only") &&
+            "pb-1.5 before:bottom-1 before:rounded-b-lg",
+        )
+      : undefined;
   const draftIndicator = hasUnsentDraft ? (
     <SharedTooltipTrigger
       render={
@@ -1818,7 +1835,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {nestToggle}
             {inFolder ? null : (
               <span
                 className={cn(
@@ -1850,6 +1866,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <T>Regenerating title</T>
               </span>
             ) : null}
+            {nestToggle}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -2017,10 +2034,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const doing =
       office.kind === "agent" ? office.task : (thread.goal?.objective ?? thread.officeAssignment);
     const customers = office.kind === "agent" ? office.customer : props.officeCustomers;
-    // Down here, beside the badges, the toggle never takes the room the name needs.
-    const trailing = (
+    // Under the status, so the times of every row end on one line and so do the toggles.
+    const badges = (
       <span
-        className={cn("ms-auto inline-flex shrink-0 items-center gap-1.5", nestToggle && "-me-1")}
+        className={cn(
+          "ms-auto inline-flex shrink-0 items-center gap-1.5 empty:hidden",
+          nestToggle && "-me-1.5",
+        )}
       >
         {renderLine(
           "bottom",
@@ -2039,8 +2059,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : null;
     const subtitle = [role, customers].filter(Boolean).join(" · ");
     const isAgent = office.kind === "agent";
-    const name = isAgent ? `${office.name} ${office.number}` : office.name;
-    const avatarSize = OFFICE_AVATAR_SIZES[office.kind];
+    const name =
+      isAgent && office.number !== null ? `${office.name} ${office.number}` : office.name;
     const doingClassName = shouldRecede
       ? "text-secondary-label group-hover/sidebar-row:text-sidebar-foreground"
       : "text-sidebar-foreground/85";
@@ -2053,12 +2073,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none py-0.5 [content-visibility:auto]",
           sortable?.isDragging && "relative z-20",
+          roomClassName,
           props.dragInGroup && "ps-5",
         )}
         style={{
           ...sortableRootProps.style,
           ...nestStyle,
-          containIntrinsicSize: `auto ${isAgent || !doing ? 3.5 : 5.5}rem`,
+          containIntrinsicSize: `auto ${isAgent || !doing ? 3.75 : 5.5}rem`,
         }}
       >
         <ThreadHoverCardTrigger
@@ -2087,7 +2108,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           <div className="relative z-10 flex min-w-0 items-start gap-2.5 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
-            <OfficeAvatar identity={office} size={avatarSize} className="mt-px" />
+            {/* One column for every rank, so names line up from the trainer down. */}
+            <span className="flex size-10 shrink-0 items-center justify-center">
+              <OfficeAvatar identity={office} size={OFFICE_AVATAR_SIZES[office.kind]} />
+            </span>
             <div className="min-w-0 flex-1">
               <div className="flex h-5 min-w-0 items-center gap-1.5">
                 {isRenaming ? (
@@ -2107,10 +2131,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <span className="min-w-0 truncate" dir={textDirection(subtitle)}>
                     {subtitle}
                   </span>
-                  {trailing}
+                  {badges}
                 </div>
               )}
-              {doing ? (
+              {doing || isAgent ? (
                 <div
                   className={cn(
                     "flex min-w-0 gap-1.5",
@@ -2123,14 +2147,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       isAgent ? "truncate" : "line-clamp-2 break-words",
                       doingClassName,
                     )}
-                    dir={textDirection(doing)}
+                    dir={textDirection(doing ?? customers ?? "")}
                   >
                     {isAgent && customers ? (
-                      <span className="text-secondary-label">{`${customers} · `}</span>
+                      <span className="text-secondary-label">
+                        {doing ? `${customers} · ` : customers}
+                      </span>
                     ) : null}
                     {doing}
                   </span>
-                  {isAgent ? trailing : null}
+                  {isAgent ? badges : null}
                 </div>
               ) : null}
             </div>
@@ -2151,6 +2177,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        roomClassName,
         props.dragInGroup && "ps-5",
       )}
       style={{
@@ -2207,7 +2234,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
-              {nestToggle}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
@@ -2216,6 +2242,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
+            {nestToggle}
             {statusSlot}
           </div>
           {middleFolds ? null : (

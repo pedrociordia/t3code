@@ -62,6 +62,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  Building2Icon,
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
@@ -2067,6 +2068,17 @@ function OpenCommandPaletteDialog(props: {
             ? paletteRouteTarget.threadRef.environmentId
             : null),
       );
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:office",
+    searchTerms: ["office", "agents", "departments", "team", "directors", "workers", "pokedex"],
+    title: gt`Open the office`,
+    icon: <Building2Icon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/office" });
     },
   });
 

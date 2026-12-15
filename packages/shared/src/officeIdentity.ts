@@ -202,6 +202,7 @@ export interface OfficeSpecies {
 }
 
 const TRAINERS = ["Ash", "Aura"] as const;
+export const OFFICE_LEAD_NAME = TRAINERS[0];
 export type OfficeTrainer = (typeof TRAINERS)[number];
 
 export type OfficeIdentity =

@@ -273,6 +273,8 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
+import { officeRoomRows } from "./sidebar/officeRooms";
+import { officeDepartmentsIn, officeIdentityOfThread } from "../lib/office";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -1491,18 +1493,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreads,
     loadedThreads: threads,
   });
+  const officeIdentity = (
+    thread: Pick<EnvironmentThreadShell, "environmentId" | "title" | "office">,
+  ) => officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId));
   const officeCustomers = officeCustomersByDirector(
     threads,
+    officeIdentity,
     (key) => !settledThreadKeys.has(key) && !snoozedThreadKeys.has(key),
   );
-  const nestRows = sidebarNestRows(
-    [
-      pinnedThreads,
-      ...(projectFolders === null ? [activeThreads] : projectFolders.map((f) => f.threads)),
-      visibleWorkingThreads,
-    ],
-    collapsedNestKeys,
-    routeRowThreadKey,
+  const nestedLists = [
+    pinnedThreads,
+    ...(projectFolders === null ? [activeThreads] : projectFolders.map((f) => f.threads)),
+    visibleWorkingThreads,
+  ];
+  const nestRows = sidebarNestRows(nestedLists, collapsedNestKeys, routeRowThreadKey);
+  const officeRooms = officeRoomRows(
+    nestedLists.flatMap((list) =>
+      list.flatMap((thread) => {
+        const key = threadShellKey(thread);
+        const nest = nestRows.get(key);
+        return nest?.hidden || outlines.has(key)
+          ? []
+          : [{ key, depth: nest?.depth ?? 0, identity: officeIdentity(thread) }];
+      }),
+    ),
   );
   // A nested row lists in its parent's order, so a drop would write keys that order ignores.
   const draggableThreadKeys =
@@ -3991,6 +4005,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
                       const nest = outline ? undefined : nestRows.get(threadKey);
+                      const room = isCard && !folderRow ? officeRooms.get(threadKey) : undefined;
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4012,7 +4027,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
-                          nestDepth={nest?.depth}
+                          // A room already groups its rows, so a director and their agents line up.
+                          nestDepth={room ? Math.max(0, room.depth - 1) : nest?.depth}
+                          roomTint={room?.tint}
+                          roomEdge={room?.edge}
                           nestedCount={nest?.descendantCount}
                           nestCollapsed={nest?.collapsed}
                           onToggleNest={toggleNest}

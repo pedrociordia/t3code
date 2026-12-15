@@ -15,22 +15,23 @@ import { environmentServerConfigsAtom } from "../state/server";
 
 const NO_DEPARTMENTS: ReadonlyArray<OfficeDepartment> = [];
 
-export function readOfficeDepartments(
+/** The departments of one machine, from every machine's configuration. */
+export const officeDepartmentsIn = (
+  configs: ReturnType<typeof useServerConfigs>,
   environmentId: EnvironmentId,
-): ReadonlyArray<OfficeDepartment> {
-  return (
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings.office
-      .departments ?? NO_DEPARTMENTS
-  );
-}
+): ReadonlyArray<OfficeDepartment> =>
+  configs.get(environmentId)?.settings?.office?.departments ?? NO_DEPARTMENTS;
+
+export const readOfficeDepartments = (
+  environmentId: EnvironmentId,
+): ReadonlyArray<OfficeDepartment> =>
+  officeDepartmentsIn(appAtomRegistry.get(environmentServerConfigsAtom), environmentId);
 
 export function useOfficeDepartments(
   environmentId: EnvironmentId | null,
 ): ReadonlyArray<OfficeDepartment> {
   const configs = useServerConfigs();
-  return environmentId === null
-    ? NO_DEPARTMENTS
-    : (configs.get(environmentId)?.settings.office.departments ?? NO_DEPARTMENTS);
+  return environmentId === null ? NO_DEPARTMENTS : officeDepartmentsIn(configs, environmentId);
 }
 
 /** Threads that can hold a seat on this machine: archiving one frees its seat. */
