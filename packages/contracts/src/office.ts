@@ -44,7 +44,7 @@ export const OfficeSeatRequest = Schema.Struct({
 });
 export type OfficeSeatRequest = typeof OfficeSeatRequest.Type;
 
-export const OFFICE_DEPARTMENTS_MAX = 24;
+const OFFICE_DEPARTMENTS_MAX = 24;
 export const OFFICE_INSTRUCTIONS_MAX_LENGTH = 2_000;
 
 export const OfficeDepartment = Schema.Struct({

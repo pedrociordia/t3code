@@ -335,7 +335,7 @@ const OFFICE_IDENTITY_KIND = {
   worker: "agent",
 } as const satisfies Record<OfficeRole, OfficeIdentity["kind"]>;
 
-export const OFFICE_LEAD_TITLE = "ASH - Orquestador";
+const OFFICE_LEAD_TITLE = "ASH - Orquestador";
 
 export function officeDirectorTitle(
   department: Pick<OfficeDepartment, "emoji" | "name" | "directorSpecies">,
@@ -344,7 +344,7 @@ export function officeDirectorTitle(
   return `${department.emoji} ${species} - ${department.name}`.trim();
 }
 
-export function officeWorkerTitle(input: {
+function officeWorkerTitle(input: {
   readonly species: string;
   readonly number: number;
   readonly task: string;
@@ -355,7 +355,7 @@ export function officeWorkerTitle(input: {
 }
 
 /** The first number no thread of that species uses, counting the titles given. */
-export function nextOfficeNumber(species: string, titles: Iterable<string>): number {
+function nextOfficeNumber(species: string, titles: Iterable<string>): number {
   let highest = 0;
   for (const title of titles) {
     const identity = parseOfficeTitle(title);
