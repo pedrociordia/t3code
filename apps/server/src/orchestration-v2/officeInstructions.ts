@@ -13,7 +13,7 @@ const plainText = (value: string) => value.replaceAll("<", "‹").replaceAll(">"
 const plainLine = (value: string) => plainText(value.replaceAll(/\s+/g, " "));
 
 const COORDINATES_ONLY =
-  "You coordinate; you never do the work yourself. Do not edit files, write code, draft deliverables or start subagents: those tools are withheld from you. Read, decide, delegate and check what comes back.";
+  "You coordinate; you never do the work yourself. Do not edit files, write code, draft deliverables or start subagents, even where those tools are still available to you. Read, decide, delegate and check what comes back.";
 
 const DONE_MEANS =
   "Done means finished, tested or checked for real, pushed with its PR when there is code, and the shared knowledge base updated with what changed and what is left.";
