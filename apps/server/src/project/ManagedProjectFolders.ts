@@ -206,7 +206,7 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    "Created in [PolarDex](https://t3.codes).",
+    "Created in PolarDex.",
     "",
   ].join("\n");
 }

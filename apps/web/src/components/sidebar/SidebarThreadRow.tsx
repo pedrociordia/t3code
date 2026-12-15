@@ -737,6 +737,8 @@ export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
+  /** Shows the time without the word, where a heading already says it. */
+  timeOnly?: boolean;
 }) {
   const { topStatus, status, thread } = props;
   const durationStart =
@@ -751,7 +753,7 @@ export function ThreadTopStatusLabel(props: {
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
-      {topStatus.label}
+      {props.timeOnly && durationStart !== null ? null : topStatus.label}
       {durationStart !== null ? (
         <span aria-hidden>
           <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
@@ -1541,7 +1543,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel
+      topStatus={topStatus}
+      status={status}
+      thread={thread}
+      timeOnly={office?.kind === "agent" && props.section === "working" && status === "working"}
+    />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2150,14 +2157,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <span
                     className={cn(
                       "text-sm font-semibold text-sidebar-foreground",
-                      // An agent's name is short, so the department beside it gives way first.
-                      isAgent ? "shrink-0" : "min-w-0 truncate",
+                      "min-w-0 truncate",
                     )}
                   >
                     {name}
                   </span>
                 )}
-                {departmentLabel}
                 {draftIndicator}
                 {pinIndicator}
                 {hostPressureIcon}
@@ -2178,6 +2183,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     isAgent ? "h-4.5 items-center" : "items-start",
                   )}
                 >
+                  {departmentLabel}
                   <span
                     className={cn(
                       "min-w-0 flex-1 text-xs",
