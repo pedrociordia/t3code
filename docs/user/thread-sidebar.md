@@ -1,6 +1,6 @@
 # Working with threads
 
-Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so T3 Code blocks branch switches while one is running.
+Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so PolarDex blocks branch switches while one is running.
 
 ## Start a thread
 
@@ -13,7 +13,7 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`.
 
 - Deleting a scratch thread leaves its folder on disk.
-- Git branch, worktree, and diff controls are hidden (and scratch threads are unavailable if your T3 data directory itself is inside a Git repo).
+- Git branch, worktree, and diff controls are hidden (and scratch threads are unavailable if your PolarDex data directory itself is inside a Git repo).
 - Choose **Turn into project** from the thread menu to promote the folder into a real project in place, then **Initialize Git** if needed.
 
 ### Start in the background and multi-model runs
@@ -26,10 +26,10 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.
 
-If a turn fails because its workspace folder is missing, T3 pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
+If a turn fails because its workspace folder is missing, PolarDex pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 
 - **Change project folder** opens the folder picker on the thread's machine. Threads that use the project folder pick up the new path. For a thread in a missing worktree, **Choose folder** changes that thread's workspace.
-- **Continue without project** moves only this thread to an empty folder managed by T3 Code. Use **Move to project…** when you want to attach it to a project again.
+- **Continue without project** moves only this thread to an empty folder managed by PolarDex. Use **Move to project…** when you want to attach it to a project again.
 
 ## Sidebar layout and organization
 
@@ -71,7 +71,7 @@ Mobile cannot start a thread in a group, drag threads, add several selected thre
 
 ### Nested threads
 
-When an agent starts a thread through T3 Code's tools, the new thread lists under the thread that started it. A thread can sit under another nested thread, so an orchestrator, the threads it starts, and their own threads form a tree. Each row keeps its status, and threads under the same parent list in the order they were started.
+When an agent starts a thread through PolarDex's tools, the new thread lists under the thread that started it. A thread can sit under another nested thread, so an orchestrator, the threads it starts, and their own threads form a tree. Each row keeps its status, and threads under the same parent list in the order they were started.
 
 - **Collapse** (web/desktop): Click the arrow on a row with threads under it. A closed row shows how many threads it hides. The thread you have open stays visible. Each device remembers which rows you closed.
 - **Move a thread** (web/desktop): Open a thread's sidebar menu and choose **Nest under** to list it under another thread, or **Move to top level** to list it on its own again. Agents can do the same with the thread organize tool. A nested thread keeps its place under its parent, so it cannot be dragged.

@@ -184,7 +184,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         customer: Schema.optional(TrimmedNonEmptyString),
       }).annotate({
         description:
-          "Opens an office seat from `t3_office_read`. T3 writes the title: for a worker, `title` is its task in three words at most.",
+          "Opens an office seat from `t3_office_read`. PolarDex writes the title: for a worker, `title` is its task in three words at most.",
       }),
     ),
     generateTitle: Schema.optional(Schema.Boolean),
@@ -247,7 +247,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
 const ThreadImportTool = Tool.make("t3_thread_import", {
   ...shared,
   description:
-    "Create a thread here that continues a conversation handed off from another T3 Code environment. `messages` become its history; `continuationPrompt` starts its first run. A retry with the same `source` returns the same thread.",
+    "Create a thread here that continues a conversation handed off from another PolarDex environment. `messages` become its history; `continuationPrompt` starts its first run. A retry with the same `source` returns the same thread.",
   parameters: OrchestratorMcpThreadImportInput,
   success: OrchestratorMcpThreadImportResult,
   dependencies: [

@@ -1167,8 +1167,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Wrote ${{ count }} T3 feedback report`,
-                other: part`Wrote ${{ count }} T3 feedback reports`,
+                one: part`Wrote ${{ count }} PolarDex feedback report`,
+                other: part`Wrote ${{ count }} PolarDex feedback reports`,
               },
             )}`,
           )
@@ -1176,8 +1176,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to write ${{ count }} T3 feedback report`,
-                other: part`Tried to write ${{ count }} T3 feedback reports`,
+                one: part`Tried to write ${{ count }} PolarDex feedback report`,
+                other: part`Tried to write ${{ count }} PolarDex feedback reports`,
               },
             )}`,
           );
@@ -1190,8 +1190,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Searched T3 tools ${{ count }} time`,
-                other: part`Searched T3 tools ${{ count }} times`,
+                one: part`Searched PolarDex tools ${{ count }} time`,
+                other: part`Searched PolarDex tools ${{ count }} times`,
               },
             )}`,
           )
@@ -1199,8 +1199,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to search T3 tools ${{ count }} time`,
-                other: part`Tried to search T3 tools ${{ count }} times`,
+                one: part`Tried to search PolarDex tools ${{ count }} time`,
+                other: part`Tried to search PolarDex tools ${{ count }} times`,
               },
             )}`,
           );
