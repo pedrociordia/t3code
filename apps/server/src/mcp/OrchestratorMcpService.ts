@@ -1136,6 +1136,7 @@ function listItemFromShell(
     waitingForInput: shell.pendingRuntimeRequest !== null,
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
+    ...(shell.nestedUnderThreadId ? { nestedUnderThreadId: shell.nestedUnderThreadId } : {}),
     ...orchestratorMcpThreadReadOnly(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
     itemCount: shell.visibleItemCount,
@@ -1221,6 +1222,9 @@ function threadDetail(
     worktreePath: projection.thread.worktreePath,
     parentThreadId: projection.thread.lineage.parentThreadId,
     relationshipToParent: projection.thread.lineage.relationshipToParent,
+    ...(projection.thread.nestedUnderThreadId
+      ? { nestedUnderThreadId: projection.thread.nestedUnderThreadId }
+      : {}),
     ...orchestratorMcpThreadReadOnly(projection.thread),
     ...(projection.thread.delegatedFrom == null
       ? {}

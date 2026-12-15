@@ -413,6 +413,34 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
     }),
   );
 
+  it.effect("an outside agent sees which thread another is nested under", () =>
+    Effect.gen(function* () {
+      const director = yield* launch(claudeCode, "Director");
+      const worker = yield* launch(claudeCode, "Worker");
+      const nestedUnder = Effect.gen(function* () {
+        const list = yield* call(claudeCode, "t3_thread_list", { allProjects: true });
+        const read = yield* call(claudeCode, "t3_thread_read", { threadId: worker });
+        const { threads } = list.structuredContent as {
+          threads: ReadonlyArray<{ threadId: ThreadId; nestedUnderThreadId?: ThreadId }>;
+        };
+        const { thread } = read.structuredContent as {
+          thread: { nestedUnderThreadId?: ThreadId };
+        };
+        return [
+          threads.find(({ threadId }) => threadId === worker)?.nestedUnderThreadId,
+          thread.nestedUnderThreadId,
+        ];
+      });
+      const organize = (input: Record<string, unknown>) =>
+        call(claudeCode, "t3_thread_organize", { threadId: worker, ...input });
+
+      yield* organize({ action: "nest", parentThreadId: director });
+      assert.deepEqual(yield* nestedUnder, [director, director]);
+      yield* organize({ action: "unnest" });
+      assert.deepEqual(yield* nestedUnder, [undefined, undefined]);
+    }),
+  );
+
   it.effect("thread groups reach agents only while the Labs setting is on", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
