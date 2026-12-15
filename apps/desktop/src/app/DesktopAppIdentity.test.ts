@@ -176,11 +176,11 @@ describe("DesktopAppIdentity", () => {
 
           const runtimeName = calls.setName[0];
           assert.isDefined(runtimeName);
-          assert.equal(runtimeName, stage === "Beta" ? "T-tss" : `T-tss ${stage}`);
+          assert.equal(runtimeName, stage === "Beta" ? "PolarDex" : `PolarDex ${stage}`);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
           assert.equal(
             calls.setAboutPanelOptions[0]?.applicationName,
-            stage === "Beta" ? "T-tss" : `T-tss (${stage})`,
+            stage === "Beta" ? "PolarDex" : `PolarDex (${stage})`,
           );
         }),
         { calls, environment },
