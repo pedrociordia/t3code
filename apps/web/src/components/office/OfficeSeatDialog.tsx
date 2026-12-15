@@ -336,6 +336,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
               </RadioGroup>
               {choice === "department" ? (
                 <OfficeDepartmentFields
+                  environmentId={environmentId}
                   draft={draft}
                   departments={departments}
                   onChange={setDraft}

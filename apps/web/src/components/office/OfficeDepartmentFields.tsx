@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   OFFICE_INSTRUCTIONS_MAX_LENGTH,
   type OfficeDepartment,
   OfficeDepartmentId,
@@ -15,15 +16,16 @@ import { useGT } from "gt-react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
+import { OfficeSkillsPicker } from "./OfficeSkillsPicker";
 import { OfficeSpeciesPicker } from "./OfficeSpeciesPicker";
 
-/** What someone types for a department. Skills stay text until it is saved. */
+/** What someone is filling in for a department. */
 export interface OfficeDepartmentDraft {
   readonly name: string;
   readonly emoji: string;
   readonly directorSpecies: string;
   readonly workerSpecies: string;
-  readonly skills: string;
+  readonly skills: ReadonlyArray<string>;
   readonly instructions: string;
 }
 
@@ -31,14 +33,14 @@ export function officeDepartmentDraft(
   departments: ReadonlyArray<OfficeDepartment>,
   department?: OfficeDepartment,
 ): OfficeDepartmentDraft {
-  if (department !== undefined) return { ...department, skills: department.skills.join("\n") };
+  if (department !== undefined) return department;
   const director = freeOfficeSpecies(departments)[0]?.name ?? "Eevee";
   return {
     name: "",
     emoji: "",
     directorSpecies: director,
     workerSpecies: nextOfficeForm(director),
-    skills: "",
+    skills: [],
     instructions: "",
   };
 }
@@ -55,14 +57,7 @@ export function readOfficeDepartmentDraft(
     emoji: draft.emoji.trim(),
     directorSpecies: draft.directorSpecies,
     workerSpecies: draft.workerSpecies,
-    skills: [
-      ...new Set(
-        draft.skills
-          .split(/[\n,]/)
-          .map((skill) => skill.trim())
-          .filter((skill) => skill !== ""),
-      ),
-    ],
+    skills: draft.skills,
     instructions: draft.instructions.trim(),
   };
   return {
@@ -72,12 +67,13 @@ export function readOfficeDepartmentDraft(
 }
 
 export function OfficeDepartmentFields(props: {
+  readonly environmentId: EnvironmentId;
   readonly draft: OfficeDepartmentDraft;
   readonly departments: ReadonlyArray<OfficeDepartment>;
   readonly current?: OfficeDepartment | undefined;
   readonly onChange: (draft: OfficeDepartmentDraft) => void;
 }) {
-  const { draft, departments, current, onChange } = props;
+  const { environmentId, draft, departments, current, onChange } = props;
   const gt = useGT();
   const isTaken = (name: string) =>
     departments.some(
@@ -127,22 +123,23 @@ export function OfficeDepartmentFields(props: {
         {gt`What it does`}
         <Textarea
           dir="auto"
-          rows={3}
+          rows={7}
           maxLength={OFFICE_INSTRUCTIONS_MAX_LENGTH}
-          placeholder={gt`Its threads get this with every message.`}
+          placeholder={gt`What it covers, how it works, when it is done and what needs your yes. Its threads get this with every message.`}
           value={draft.instructions}
           onChange={(event) => onChange({ ...draft, instructions: event.target.value })}
         />
       </Label>
-      <Label className="flex-col items-stretch">
-        {gt`Skills, one per line`}
-        <Textarea
-          rows={2}
-          spellCheck={false}
-          value={draft.skills}
-          onChange={(event) => onChange({ ...draft, skills: event.target.value })}
-        />
-      </Label>
+      <OfficeSkillsPicker
+        environmentId={environmentId}
+        department={{
+          id: current?.id ?? OfficeDepartmentId.make("new"),
+          name: draft.name,
+          instructions: draft.instructions,
+        }}
+        value={draft.skills}
+        onChange={(skills) => onChange({ ...draft, skills })}
+      />
     </div>
   );
 }

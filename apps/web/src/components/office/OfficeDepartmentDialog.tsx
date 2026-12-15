@@ -116,6 +116,7 @@ export function OfficeDepartmentDialog(props: {
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <OfficeDepartmentFields
+                environmentId={environmentId}
                 draft={draft}
                 departments={departments}
                 current={department}
