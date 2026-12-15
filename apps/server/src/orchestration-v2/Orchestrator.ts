@@ -19317,6 +19317,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : dispatch;
   });
 
+  /** Whoever takes over a department, or the office, lists the seats that answer to nobody live. */
+  const gatherOfficeTeam = Effect.fn("Orchestrator.gatherOfficeTeam")(
+    function* (
+      command: Extract<
+        OrchestrationV2Command,
+        { readonly type: "thread.create" | "thread.office.set" }
+      >,
+    ) {
+      const seat = command.office;
+      if (seat == null || seat.role === "worker") return;
+      const { office } = yield* serverSettings.getSettings;
+      const { threads } = yield* projectionStore.getShellSnapshot({ location: "active" });
+      const live = threads.filter(
+        ({ archivedAt, deletedAt }) => archivedAt === null && deletedAt === null,
+      );
+      const liveIds = new Set(live.map(({ id }) => id));
+      const { rooms } = officeRoster(live, office.departments);
+      const team =
+        seat.role === "lead"
+          ? rooms.flatMap(({ directors }) => directors)
+          : (rooms.find(({ department }) => department.id === seat.departmentId)?.workers ?? []);
+      yield* Effect.forEach(
+        team.filter(
+          ({ nestedUnderThreadId: superiorId }) => superiorId == null || !liveIds.has(superiorId),
+        ),
+        (thread) =>
+          dispatchWithReceipt({
+            type: "thread.nest.set",
+            commandId: CommandId.make(`${command.commandId}:office-team:${thread.id}`),
+            threadId: thread.id,
+            parentThreadId: command.threadId,
+          }).pipe(Effect.ignore),
+        { discard: true },
+      );
+    },
+    Effect.ignore({ log: true }),
+  );
+
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =
     Effect.fn("Orchestrator.interruptRunFollowingRestart")(function* (command) {
       return yield* threadDispatch.withLock(
@@ -19993,7 +20031,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
-    dispatch: dispatchWithReceipt,
+    dispatch: Effect.fnUntraced(function* (command) {
+      const result = yield* dispatchWithReceipt(command);
+      if (
+        !result.replayed &&
+        (command.type === "thread.create" || command.type === "thread.office.set")
+      )
+        yield* gatherOfficeTeam(command);
+      return result;
+    }),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

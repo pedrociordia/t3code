@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -26,6 +27,8 @@ const SEEDED = {
   lead: "ASH - Orquestador",
   legal: "🔵 Squirtle - Legal",
   worker: "Charmeleon 1 - Ads [Acme]",
+  orphan: "Charmeleon 2 - Blog [Acme]",
+  spare: "Plain chat",
 } as const;
 
 const seed = Layer.effectDiscard(
@@ -163,6 +166,15 @@ it.effect("a client runs the office: adds a department, moves a worker and reads
         { directorSpecies: "Horsea", directors: [{ threadId: "legal" }], workers: [{}] },
       ],
     });
+    // Taking over a department lists the workers it had without a director.
+    yield* call("t3_office_assign", {
+      threadId: ThreadId.make("spare"),
+      role: "director",
+      departmentId: "marketing",
+    });
+    const { getThread } = yield* ProjectionStore.ProjectionStoreV2;
+    expect((yield* getThread(ThreadId.make("orphan"))).nestedUnderThreadId).toBe("spare");
+    expect((yield* getThread(ThreadId.make("worker"))).nestedUnderThreadId).toBe("legal");
     expect(
       yield* call("t3_office_assign", { threadId: ThreadId.make("worker"), role: "none" }),
     ).toMatchObject({ title: "Ads" });

@@ -422,9 +422,6 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.supports.office
-      ? [{ id: "office-seat" as const, label: resolve(msg("Office seat…")) }]
-      : []),
     ...(state.grouped !== undefined
       ? [
           {
@@ -493,6 +490,9 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
+      ...(state.supports.office
+        ? [{ id: "office-seat" as const, label: resolve(msg("Office seat…")) }]
+        : []),
       ...(state.supports.titleRegeneration
         ? [
             {
