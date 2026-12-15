@@ -964,6 +964,10 @@ describe("composerDraftStore project draft thread mapping", () => {
   );
 });
 
+const CLAUDE_ACCOUNTS = ["claude-first", "claude-second", "claude-third"].map((id) =>
+  ProviderInstanceId.make(id),
+) as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
+
 function modelReconciliationHarness(
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -1063,6 +1067,21 @@ function modelReconciliationHarness(
       threadRefsAtom: shells.threadRefsAtom,
       shellStateAtom: () => shellResultAtom,
       pendingThreadIdsAtom: () => pendingThreadIdsAtom,
+      providersByEnvironmentAtom: Atom.make(
+        new Map([
+          [
+            environmentId,
+            [
+              { instanceId: CODEX_INSTANCE, driver: CODEX_DRIVER },
+              { instanceId: CLAUDE_AGENT_INSTANCE, driver: CLAUDE_AGENT_DRIVER },
+              ...CLAUDE_ACCOUNTS.map((instanceId) => ({
+                instanceId,
+                driver: CLAUDE_AGENT_DRIVER,
+              })),
+            ],
+          ],
+        ]),
+      ),
     }),
   );
   flush();
@@ -1376,6 +1395,101 @@ describe("composerDraftStore modelSelection", () => {
     });
     expect(effective.selectedModel).toBe(remoteModel);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
+  });
+
+  describe("when the thread moves to another account", () => {
+    const [first, second, third] = CLAUDE_ACCOUNTS;
+    const on = (instanceId: ProviderInstanceId, effort: string): ModelSelection => ({
+      instanceId,
+      model: "claude-opus-5-5",
+      options: toSelections({ effort }),
+    });
+    const shown = () => {
+      const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+      return draft?.modelSelectionExplicit && draft.activeProvider
+        ? draft.modelSelectionByProvider[draft.activeProvider]
+        : null;
+    };
+
+    it("drops the account a new chat started with", () => {
+      const store = useComposerDraftStore.getState();
+      store.setPrompt(threadRef, "keep this follow-up");
+      store.addImage(threadRef, makeImage({ id: "image", previewUrl: "blob:keep-image" }));
+      store.setModelSelection(threadRef, on(first, "high"), { explicit: true });
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+
+      h.update({ providerInstanceId: second, modelSelection: on(second, "high") });
+
+      expect(shown()).toBeNull();
+      const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+      expect(draft?.prompt).toBe("keep this follow-up");
+      expect(draft?.images.map((image) => image.id)).toEqual(["image"]);
+    });
+
+    it("keeps an unsent model and effort on the new account", () => {
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+      h.update({ providerInstanceId: first, modelSelection: on(first, "high") });
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(threadRef, on(first, "max"), { explicit: true });
+      h.flush();
+      expect(shown()).toEqual(on(first, "max"));
+
+      h.update({ providerInstanceId: second, modelSelection: on(second, "high") });
+      expect(shown()).toEqual(on(second, "max"));
+    });
+
+    it("keeps an account picked by hand until the thread has run on it", () => {
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+      h.update({ providerInstanceId: first, modelSelection: on(first, "high") });
+      const store = useComposerDraftStore.getState();
+      store.setModelSelection(threadRef, on(third, "high"), {
+        explicit: true,
+        accountPicked: true,
+      });
+      store.setProviderModelOptions(
+        threadRef,
+        CLAUDE_AGENT_DRIVER,
+        toSelections({ effort: "max" }),
+        { instanceId: third, model: "claude-opus-5-5" },
+      );
+      h.update({ providerInstanceId: second, modelSelection: on(second, "high") });
+      expect(shown()).toEqual(on(third, "max"));
+
+      h.update({ providerInstanceId: third, modelSelection: on(third, "high") });
+      expect(shown()).toEqual(on(third, "max"));
+      h.update({ providerInstanceId: first, modelSelection: on(first, "high") });
+      expect(shown()).toEqual(on(first, "max"));
+    });
+
+    it("keeps a sent account pick only until the thread next changes account", () => {
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+      h.update({ providerInstanceId: first, modelSelection: on(first, "high") });
+      const store = useComposerDraftStore.getState();
+      store.setModelSelection(threadRef, on(third, "high"), {
+        explicit: true,
+        accountPicked: true,
+      });
+      // The message is queued, so the thread is still on the first account.
+      store.markAccountPickSent(threadRef, third, first);
+      h.update({ status: "queued" });
+      expect(shown()).toEqual(on(third, "high"));
+
+      h.update({ providerInstanceId: second, modelSelection: on(second, "high") });
+      expect(shown()).toBeNull();
+    });
+
+    it("drops a pick the thread's new provider cannot run", () => {
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(threadRef, on(first, "max"), { explicit: true });
+      h.update({
+        providerInstanceId: CODEX_INSTANCE,
+        modelSelection: modelSelection(CODEX_DRIVER, "gpt-5.5"),
+      });
+      expect(shown()).toBeNull();
+    });
   });
 
   it("replaces only the targeted provider options on the current model selection", () => {

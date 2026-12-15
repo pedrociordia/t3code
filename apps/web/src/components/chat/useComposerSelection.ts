@@ -245,6 +245,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
       explicit: true,
       replaceOptions: true,
+      accountPicked: !isLocalDraftThread && instanceId !== activeThread.modelSelection.instanceId,
     });
     setStickyComposerModelSelection(nextModelSelection);
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);

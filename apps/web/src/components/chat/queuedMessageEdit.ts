@@ -137,6 +137,7 @@ export function recoverQueuedMessageEdit(input: {
       store.setModelSelection(input.threadTarget, modelSelection, {
         explicit: true,
         replaceOptions: true,
+        accountPicked: modelSelection.instanceId !== input.originalModelSelection?.instanceId,
       });
     store.clearComposerContent(input.editTarget);
     store.clearDraftThread(input.editTarget);
