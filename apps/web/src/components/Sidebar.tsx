@@ -274,7 +274,7 @@ import {
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
 import { officeRoomRows } from "./sidebar/officeRooms";
-import { officeDepartmentsIn, officeIdentityOfThread } from "../lib/office";
+import { officeDepartmentsIn, officeIdentityOfThread, readOfficeDepartments } from "../lib/office";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -3412,6 +3412,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   snooze: configLoaded,
                   pinning: configLoaded,
                   titleRegeneration: configLoaded,
+                  office: readOfficeDepartments(thread.environmentId).length > 0,
                 },
                 snoozePresets,
                 confirmsDelete: confirmThreadDelete,

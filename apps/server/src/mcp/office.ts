@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { planOfficeSeat } from "@t3tools/shared/officeIdentity";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -16,6 +17,12 @@ type Threads = Pick<ThreadManagement.ThreadManagementService["Service"], "getShe
 
 const isOfficeCandidate = (shell: OrchestrationV2ThreadShell) =>
   shell.deletedAt === null && shell.archivedAt === null;
+
+const officeChanges = Semaphore.makeUnsafe(1);
+
+/** Runs alone among the agents that read the office and then change it by what they read. */
+export const changesOffice = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  officeChanges.withPermits(1)(effect);
 
 /** The departments and every thread that may hold a seat: archiving a thread vacates it. */
 export const readOffice = Effect.fn("mcp.readOffice")(function* (threads: Threads) {

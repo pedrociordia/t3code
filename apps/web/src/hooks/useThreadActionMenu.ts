@@ -37,6 +37,7 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { readOfficeDepartments } from "../lib/office";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -150,6 +151,7 @@ export function useThreadActionMenu(input: {
       snooze: configLoaded,
       pinning: configLoaded,
       titleRegeneration: configLoaded,
+      office: readOfficeDepartments(threadRef.environmentId).length > 0,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);

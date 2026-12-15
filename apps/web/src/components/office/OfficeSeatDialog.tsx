@@ -24,6 +24,7 @@ import {
   officeSeatProblemMessage,
   officeThreads,
   planSeat,
+  readOfficeDepartments,
   useOfficeDepartments,
 } from "../../lib/office";
 import { randomUUID } from "../../lib/utils";
@@ -211,7 +212,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
       return;
     }
     const parentThreadId = latest?.parent?.id ?? null;
-    const moved = latest?.moved ?? true;
+    const moved = latest?.moved ?? resolveOfficeSeat(current, departments) !== null;
     if (moved && parentThreadId !== (current.nestedUnderThreadId ?? null)) {
       const nested = await setNest({
         environmentId,
@@ -238,8 +239,18 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
     setBusy(true);
     if (added === null) return commit();
     updateSettings(
-      { office: { departments: nextDepartments } },
-      { onSaved: commit, onFailed: () => setBusy(false) },
+      // Read again: an agent may have changed the departments while the dialog was open.
+      { office: { departments: [...readOfficeDepartments(environmentId), added.department] } },
+      {
+        onSaved: () => {
+          // If seating the thread fails now, the form offers the department it just made.
+          setPicked(added.department.id);
+          setSpecies(undefined);
+          setChoice("director");
+          commit();
+        },
+        onFailed: () => setBusy(false),
+      },
     );
   };
 

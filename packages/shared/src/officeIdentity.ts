@@ -437,6 +437,24 @@ export function officeRoster<T extends Omit<OfficeThread, "id">>(
   return { leads, rooms, unplaced };
 }
 
+/**
+ * Threads whose title alone seats them in a department, with that seat spelled out. Write these
+ * before the department's name or Pokémon changes, or the title stops naming it.
+ */
+export function titledOfficeSeats<T extends Omit<OfficeThread, "id">>(
+  threads: Iterable<T>,
+  departments: ReadonlyArray<OfficeDepartment>,
+  departmentId: OfficeDepartment["id"],
+): ReadonlyArray<{ readonly thread: T; readonly seat: OfficeSeat }> {
+  return Array.from(threads).flatMap((thread) => {
+    if (thread.office !== undefined) return [];
+    const seat = resolveOfficeSeat(thread, departments);
+    return seat === null || seat.role === "lead" || seat.department?.id !== departmentId
+      ? []
+      : [{ thread, seat: { role: seat.role, departmentId } }];
+  });
+}
+
 export type OfficeSeatPlan<T> =
   | {
       readonly problem: null;

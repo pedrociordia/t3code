@@ -20,6 +20,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
+import { identity } from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -57,7 +58,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
-import { planSeat, readOffice } from "../../office.ts";
+import { changesOffice, planSeat, readOffice } from "../../office.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
   loadCaller,
@@ -728,7 +729,7 @@ const launchesThread = McpToolAccess.startsThreads(
         runId: run?.id ?? null,
         status: run?.status ?? null,
       };
-    }),
+    }).pipe(input.office === undefined ? identity : changesOffice),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
 );

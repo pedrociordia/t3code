@@ -15,12 +15,17 @@ import { environmentServerConfigsAtom } from "../state/server";
 
 const NO_DEPARTMENTS: ReadonlyArray<OfficeDepartment> = [];
 
-/** The departments of one machine, from every machine's configuration. */
+/** The departments of one machine, from every machine's configuration. None where it has no office. */
 export const officeDepartmentsIn = (
   configs: ReturnType<typeof useServerConfigs>,
   environmentId: EnvironmentId,
-): ReadonlyArray<OfficeDepartment> =>
-  configs.get(environmentId)?.settings?.office?.departments ?? NO_DEPARTMENTS;
+): ReadonlyArray<OfficeDepartment> => {
+  const config = configs.get(environmentId);
+  // An older server's settings decode with the default departments, but it has no office.
+  return config?.environment?.capabilities?.office === true
+    ? (config.settings?.office?.departments ?? NO_DEPARTMENTS)
+    : NO_DEPARTMENTS;
+};
 
 export const readOfficeDepartments = (
   environmentId: EnvironmentId,

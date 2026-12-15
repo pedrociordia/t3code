@@ -12,6 +12,8 @@ import {
   officeLeaveTitle,
   officeRoster,
   officeSpecies,
+  resolveOfficeSeat,
+  titledOfficeSeats,
 } from "@t3tools/shared/officeIdentity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { answerTo, planSeat, readOffice } from "../../office.ts";
+import { answerTo, changesOffice, planSeat, readOffice } from "../../office.ts";
 import { dispatchFailure, newCommandId, readCaller, unavailable } from "../../threadAccess.ts";
 import { OfficeToolkit, type OfficeMember } from "./tools.ts";
 
@@ -88,7 +90,7 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
                 seat: null,
                 title: officeLeaveTitle(current.title),
                 parent: null,
-                moved: current.office !== null,
+                moved: resolveOfficeSeat(current, office.departments) !== null,
               }
             : yield* planSeat({ office, shells, current, request: { ...request, role } });
         yield* threads
@@ -114,7 +116,7 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
           title: plan.title,
           parentThreadId: listed ? parentThreadId : currentParentId,
         };
-      }),
+      }).pipe(changesOffice),
   ),
   t3_office_department: McpToolAccess.writesEnvironment(
     ({ departmentId, remove, ...fields }, check) =>
@@ -122,8 +124,7 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
         const { threads, scope } = yield* readCaller();
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const settings = yield* ServerSettings.ServerSettingsService;
-        const change = Effect.gen(function* () {
-          // The turn may have ended, or the thread's modes changed, while this waited for the lock.
+        return yield* Effect.gen(function* () {
           yield* check;
           const { office, shells } = yield* readOffice(threads);
           const { departments } = office;
@@ -142,6 +143,8 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
                 `Archive or move its threads first: ${seated.map(({ title }) => title).join("; ")}.`,
               );
             next = departments.filter((department) => department !== existing);
+            if (next.length === 0)
+              return yield* invalid("The office keeps at least one department. Change this one.");
           } else {
             const name = fields.name ?? existing?.name;
             const director = fields.directorSpecies ?? existing?.directorSpecies;
@@ -163,6 +166,16 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
             }).pipe(Effect.mapError((error) => invalid(error.message)));
             const problem = officeDepartmentProblem(candidate, departments);
             if (problem !== null) return yield* invalid(DEPARTMENT_PROBLEMS[problem]);
+            if (existing !== undefined)
+              for (const { thread, seat } of titledOfficeSeats(shells, departments, existing.id))
+                yield* threads
+                  .dispatch({
+                    type: "thread.office.set",
+                    commandId: yield* newCommandId(),
+                    threadId: thread.id,
+                    office: seat,
+                  })
+                  .pipe(Effect.mapError(dispatchFailure));
             next =
               existing === undefined
                 ? [...departments, candidate]
@@ -170,14 +183,20 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
                     department === existing ? candidate : department,
                   );
           }
-          const saved = yield* settings
-            .updateSettings({ office: { departments: next } })
-            .pipe(Effect.mapError(unavailable));
+          // The turn may have ended, or the thread's modes changed, while this waited for the lock.
+          const save = check.pipe(
+            Effect.andThen(
+              settings
+                .updateSettings({ office: { departments: next } })
+                .pipe(Effect.mapError(unavailable)),
+            ),
+          );
+          // Only now: the dispatches above take thread locks, which may be the caller's own.
+          const saved = yield* scope.thread === undefined
+            ? save
+            : executor.withLock(scope.thread.threadId, save);
           return { departments: saved.office.departments };
-        });
-        return yield* scope.thread === undefined
-          ? change
-          : executor.withLock(scope.thread.threadId, change);
+        }).pipe(changesOffice);
       }),
   ),
 });

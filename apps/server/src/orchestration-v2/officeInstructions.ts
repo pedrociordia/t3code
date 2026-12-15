@@ -41,20 +41,20 @@ const directorInstructions = (department: string) => [
   "- Report in three short blocks: waiting on the user, in progress, done. One line per worker.",
 ];
 
-const workerInstructions = (department: string, directorThreadId: string | null) => [
+const workerInstructions = (department: string, superiorThreadId: string | null) => [
   `You are a worker of the ${department} department, specialized in its work.`,
   "- Do the assigned work end to end, and only that. Finish as soon as it is right; do not leave loose ends for later.",
   `- ${DONE_MEANS}`,
-  directorThreadId === null
+  superiorThreadId === null
     ? "- End by saying what is done, what is left and what waits on the user, and whether this thread can be archived."
-    : `- Your director is thread \`${directorThreadId}\`. Tell it with \`t3_thread_send\` when you finish or are blocked: what is done, what is left, and whether you can be archived.`,
-  "- Work that belongs to another department goes back to your director.",
+    : `- You report to thread \`${superiorThreadId}\`. Tell it with \`t3_thread_send\` when you finish or are blocked: what is done, what is left, and whether you can be archived.`,
+  "- Work that belongs to another department goes back to whoever you report to.",
 ];
 
 function officeInstructions(
   seat: ResolvedOfficeSeat,
   office: OfficeSettings,
-  directorThreadId: string | null,
+  superiorThreadId: string | null,
 ): string {
   const name = seat.department === null ? "assigned" : plainLine(seat.department.name);
   const skills = (seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []))
@@ -65,7 +65,7 @@ function officeInstructions(
       ? leadInstructions()
       : seat.role === "director"
         ? directorInstructions(name)
-        : workerInstructions(name, directorThreadId);
+        : workerInstructions(name, superiorThreadId);
   const head = [
     "<office>",
     ...rules.slice(0, 1),

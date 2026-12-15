@@ -156,6 +156,13 @@ it.effect("a client runs the office: adds a department, moves a worker and reads
         { id: "legal", directors: [{ threadId: "legal" }], workers: [{ threadId: "worker" }] },
       ],
     });
+    // Its threads are seated by a title that names the old Pokémon, and they stay.
+    yield* call("t3_office_department", { departmentId: "legal", directorSpecies: "horsea" });
+    expect(yield* call("t3_office_read", { departmentId: "legal" })).toMatchObject({
+      departments: [
+        { directorSpecies: "Horsea", directors: [{ threadId: "legal" }], workers: [{}] },
+      ],
+    });
     expect(
       yield* call("t3_office_assign", { threadId: ThreadId.make("worker"), role: "none" }),
     ).toMatchObject({ title: "Ads" });

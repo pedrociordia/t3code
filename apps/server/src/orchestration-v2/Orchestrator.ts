@@ -97,6 +97,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { officeRoster, resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -2269,6 +2270,63 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     projectionStore
       .findThread(threadId)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+
+  /** Who already leads the office, or directs the department, that `thread` is to. */
+  const officeSeatHolder = Effect.fn("Orchestrator.officeSeatHolder")(
+    function* (thread: Pick<OrchestrationV2AppThread, "id" | "title" | "office">) {
+      const { office } = yield* serverSettings.getSettings;
+      const seat = resolveOfficeSeat(thread, office.departments);
+      if (seat === null || seat.role === "worker") return null;
+      const { threads } = yield* projectionStore.getShellSnapshot({ location: "active" });
+      const roster = officeRoster(
+        threads.filter(
+          ({ id, archivedAt, deletedAt }) =>
+            id !== thread.id && archivedAt === null && deletedAt === null,
+        ),
+        office.departments,
+      );
+      const holders =
+        seat.role === "lead"
+          ? roster.leads
+          : roster.rooms.find(({ department }) => department.id === seat.department?.id)?.directors;
+      return holders?.[0] ?? null;
+    },
+    (effect, thread) =>
+      effect.pipe(
+        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
+      ),
+  );
+
+  const refuseTakenOfficeSeat = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "thread.create" | "thread.office.set" }
+    >,
+    current?: OrchestrationV2AppThread,
+  ) {
+    if (command.office == null) return;
+    // Spelling out the seat its title already gives a thread takes nothing from anyone.
+    if (current !== undefined && current.office === undefined) {
+      const { office } = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const seat = resolveOfficeSeat(current, office.departments);
+      if (
+        seat?.role === command.office.role &&
+        (command.office.role === "lead" || seat.department?.id === command.office.departmentId)
+      )
+        return;
+    }
+    const holder = yield* officeSeatHolder({
+      id: command.threadId,
+      title: "",
+      office: command.office,
+    });
+    if (holder !== null)
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `That seat is taken by "${holder.title}" (${holder.id}).`,
+      });
+  });
 
   /** Side chats live inside their parent, so deleting or archiving the parent takes them too. */
   const liveSideChatIds = Effect.fn("Orchestrator.liveSideChatIds")(
@@ -4621,6 +4679,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
+    yield* refuseTakenOfficeSeat(command);
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -5142,6 +5201,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       return;
     }
+    if (command.type === "thread.office.set") yield* refuseTakenOfficeSeat(command, thread);
+    const seatTaken =
+      command.type === "thread.unarchive" && (yield* officeSeatHolder(thread)) !== null;
     if (
       command.type === "thread.metadata.update" &&
       command.expectedWorktreePath !== undefined &&
@@ -5748,7 +5810,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: now,
           };
         case "thread.unarchive":
-          return { ...thread, archivedAt: null, updatedAt: now };
+          return {
+            ...thread,
+            // Archiving freed its seat, and somebody else has it now.
+            ...(seatTaken ? { office: null } : {}),
+            archivedAt: null,
+            updatedAt: now,
+          };
         case "thread.settle": {
           const wasPinned = thread.pinnedAt != null;
           const alreadySettled =

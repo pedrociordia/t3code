@@ -1,10 +1,19 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OfficeDepartment } from "@t3tools/contracts";
+import { titledOfficeSeats } from "@t3tools/shared/officeIdentity";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { OFFICE_DEPARTMENT_PROBLEMS, readOfficeDepartments } from "../../lib/office";
+import { OFFICE_DEPARTMENT_PROBLEMS, officeThreads, readOfficeDepartments } from "../../lib/office";
 import { ensureLocalApi } from "../../localApi";
+import { readThreadShells } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -15,6 +24,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { toastManager } from "../ui/toast";
 import {
   OfficeDepartmentFields,
   officeDepartmentDraft,
@@ -33,6 +43,7 @@ export function OfficeDepartmentDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const setOffice = useOrchestrationCommand(threadEnvironment.setOffice, { reportFailure: false });
   const [departments] = useState(() => readOfficeDepartments(environmentId));
   const [draft, setDraft] = useState(() => officeDepartmentDraft(departments, department));
   const [busy, setBusy] = useState(false);
@@ -43,6 +54,31 @@ export function OfficeDepartmentDialog(props: {
     updateSettings(
       { office: { departments: change(readOfficeDepartments(environmentId)) } },
       { onSaved: close, onFailed: () => setBusy(false) },
+    );
+  };
+  const saveEdited = async () => {
+    setBusy(true);
+    const titled = titledOfficeSeats(
+      officeThreads(readThreadShells(), environmentId),
+      readOfficeDepartments(environmentId),
+      department.id,
+    );
+    for (const { thread, seat } of titled) {
+      const kept = await setOffice({ environmentId, input: { threadId: thread.id, office: seat } });
+      if (kept._tag === "Success") continue;
+      setBusy(false);
+      if (isAtomCommandInterrupted(kept)) return;
+      toastManager.add({
+        type: "error",
+        title: gt`Could not change the seat`,
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(kept), m) ??
+          gt`Check the connection and try again.`,
+      });
+      return;
+    }
+    save((current) =>
+      current.map((other) => (other.id === department.id ? edited.department : other)),
     );
   };
   const remove = async () => {
@@ -66,9 +102,7 @@ export function OfficeDepartmentDialog(props: {
           onSubmit={(event) => {
             event.preventDefault();
             if (busy || edited.problem !== null || edited.department.name === "") return;
-            save((current) =>
-              current.map((other) => (other.id === department.id ? edited.department : other)),
-            );
+            void saveEdited();
           }}
         >
           <DialogHeader>
