@@ -17,6 +17,8 @@ const account = (
   instanceId,
   driver: claude,
   enabled: true,
+  installed: true,
+  status: "ready",
   auth: { status: "authenticated" },
   continuation: { groupKey: "claude:projects:/Users/me/.claude/projects" },
   usageLimits: {
@@ -69,6 +71,45 @@ it("skips accounts that are over the limit, signed out, or resume other sessions
     third,
   );
   assert.strictEqual(target([account(first, 10), account(third, 99)], third), first);
+});
+
+it("skips accounts it cannot measure or start, and stays when the current one has no bars", () => {
+  const checkedAt = "2026-12-15T11:59:00.000Z";
+  const unmeasurable: ReadonlyArray<Partial<AccountRotationCandidate>> = [
+    { usageLimits: undefined },
+    { usageLimits: { checkedAt, windows: [] } },
+    { usageLimits: { checkedAt, windows: [], needsUsageAccess: true } },
+    {
+      usageLimits: {
+        checkedAt,
+        windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 0 }],
+        unavailable: { reason: "probeFailed" },
+      },
+    },
+    { auth: { status: "unknown" } },
+    { status: "error" },
+    { installed: false },
+    { availability: "unavailable" },
+  ];
+  for (const overrides of unmeasurable) {
+    assert.strictEqual(target([account(first, 95), account(second, 0, overrides)]), undefined);
+    assert.strictEqual(
+      target([account(first, 95), account(second, 0, overrides), account(third, 0)]),
+      third,
+    );
+  }
+  assert.strictEqual(
+    target([account(first, 0, { status: "warning" }), account(second, 95)], second),
+    first,
+  );
+  const staleBars = account(first, 95, {
+    usageLimits: {
+      checkedAt,
+      windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 95 }],
+      unavailable: { reason: "probeFailed" },
+    },
+  });
+  assert.strictEqual(target([staleBars, account(second, 0)]), undefined);
 });
 
 it("ignores windows that already reset or meter other models", () => {

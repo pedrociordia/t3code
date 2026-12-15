@@ -2119,6 +2119,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  // A buffered wake replays output only the live process holds, and a session with background
+  // work would refuse the switch, so neither moves the turn to another account.
+  const selectionForTurn = Effect.fn("Orchestrator.selectionForTurn")(function* (
+    projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "providerSessions" | "providerThreads"
+    >,
+    selection: ModelSelection,
+    message: Parameters<typeof isBufferedProviderNotification>[0],
+  ) {
+    if (isBufferedProviderNotification(message)) return selection;
+    const rotated = yield* accountRotation.selectionForTurn({
+      selection,
+      projectId: projection.thread.projectId,
+    });
+    if (rotated.instanceId === selection.instanceId) return rotated;
+    for (const session of projection.providerSessions) {
+      if (
+        session.providerInstanceId === selection.instanceId &&
+        session.status !== "stopped" &&
+        session.status !== "error" &&
+        (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+      ) {
+        return selection;
+      }
+    }
+    return rotated;
+  });
+
   // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
   const readCommandProjection = (
     threadId: ThreadId,
@@ -2913,10 +2942,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = yield* accountRotation.selectionForTurn({
-        selection: queuedRunModelSelection(projection, storedQueuedRun),
-        projectId: projection.thread.projectId,
-      });
+      const modelSelection =
+        queuedMessage === undefined
+          ? queuedRunModelSelection(projection, storedQueuedRun)
+          : yield* selectionForTurn(
+              projection,
+              queuedRunModelSelection(projection, storedQueuedRun),
+              queuedMessage,
+            );
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -9454,10 +9487,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return;
     }
-    modelSelection = yield* accountRotation.selectionForTurn({
-      selection: modelSelection,
-      projectId: projection.thread.projectId,
-    });
+    // Another account picked with this message is the user's choice for the turn.
+    if (
+      command.modelSelection === undefined ||
+      command.modelSelection.instanceId === projection.thread.modelSelection.instanceId
+    ) {
+      modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
+    }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
     const pendingForkTransfer = supersedesForkTransfer

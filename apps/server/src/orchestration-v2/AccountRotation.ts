@@ -2,6 +2,7 @@ import {
   type AccountRotationSettings,
   type ModelSelection,
   type ProjectId,
+  isProviderAvailable,
   type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
@@ -16,8 +17,37 @@ import * as ServerSettings from "../serverSettings.ts";
 
 export type AccountRotationCandidate = Pick<
   ServerProvider,
-  "instanceId" | "driver" | "enabled" | "auth" | "continuation" | "usageLimits"
+  | "instanceId"
+  | "driver"
+  | "enabled"
+  | "installed"
+  | "availability"
+  | "status"
+  | "auth"
+  | "continuation"
+  | "usageLimits"
 >;
+
+function hasUsageData(limits: ServerProvider["usageLimits"]): boolean {
+  return (
+    limits !== undefined &&
+    limits.windows.length > 0 &&
+    limits.needsUsageAccess === undefined &&
+    limits.unavailable === undefined
+  );
+}
+
+/** Without live bars an account would read as 0% used and keep the thread. */
+function canTakeTurn(candidate: AccountRotationCandidate): boolean {
+  return (
+    candidate.enabled &&
+    candidate.installed &&
+    isProviderAvailable(candidate) &&
+    (candidate.status === "ready" || candidate.status === "warning") &&
+    candidate.auth.status === "authenticated" &&
+    hasUsageData(candidate.usageLimits)
+  );
+}
 
 /** The most used live window that meters this model. */
 function usedPercentForModel(
@@ -52,7 +82,9 @@ export function accountRotationTarget(input: {
   const byId = new Map(input.candidates.map((candidate) => [candidate.instanceId, candidate]));
   const current = byId.get(selection.instanceId);
   const groupKey = current?.continuation?.groupKey;
-  if (current === undefined || groupKey === undefined) return undefined;
+  if (current === undefined || groupKey === undefined || !hasUsageData(current.usageLimits)) {
+    return undefined;
+  }
   const belowThreshold = (candidate: AccountRotationCandidate) =>
     usedPercentForModel(candidate, selection.model, nowMs) < settings.thresholdPercent;
   if (belowThreshold(current)) return undefined;
@@ -61,8 +93,7 @@ export function accountRotationTarget(input: {
     if (
       candidate !== undefined &&
       candidate.instanceId !== current.instanceId &&
-      candidate.enabled &&
-      candidate.auth.status !== "unauthenticated" &&
+      canTakeTurn(candidate) &&
       candidate.driver === current.driver &&
       candidate.continuation?.groupKey === groupKey &&
       belowThreshold(candidate)
