@@ -47,6 +47,7 @@ import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
+import { hasNestedThreads, nestThreadList } from "@t3tools/client-runtime/state/thread-nesting";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import {
@@ -270,7 +271,7 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
-import { useSidebarNesting } from "./sidebar/SidebarThreadNesting";
+import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -492,6 +493,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly collapsedNestKeys: ReadonlySet<string>;
 }) {
   const {
     projectScopeKey,
@@ -505,6 +507,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    collapsedNestKeys,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -606,19 +609,40 @@ function useSidebarThreads(input: {
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
+          // The preview counts drawn rows, so a closed parent keeps the threads under it.
+          const rows = hasNestedThreads(folder.threads)
+            ? nestThreadList(folder.threads, {
+                collapsedKeys: collapsedNestKeys,
+                visibleKey: routeRowThreadKey,
+              })
+            : null;
+          const ordered = rows === null ? folder.threads : rows.map((row) => row.thread);
+          const drawn = (index: number) => rows?.[index]?.hidden !== true;
+          let cut = ordered.length;
+          for (let index = 0, shown = 0; index < ordered.length; index += 1) {
+            if (!drawn(index)) continue;
+            if (shown === previewCount) {
+              cut = index;
+              break;
+            }
+            shown += 1;
+          }
+          const tail = ordered.slice(cut);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
             collapsed,
             threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
+              ? ordered
+              : [...ordered.slice(0, cut), ...routeThreadOnly(tail, routeRowThreadKey)],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
+            hiddenRowCount: listsAll
+              ? 0
+              : tail.filter(
+                  (thread, index) =>
+                    drawn(cut + index) && threadShellKey(thread) !== routeRowThreadKey,
+                ).length,
             canShowLess: showAll && hidden.length > 0,
           };
         });
@@ -1385,9 +1409,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const { collapsedKeys: collapsedNestKeys, toggleNest } = useCollapsedNests();
   const {
     pinnedThreads,
-    draggableThreadKeys,
+    draggableThreadKeys: listedDraggableThreadKeys,
     activeThreads,
     workingThreads,
     snoozedThreads,
@@ -1422,6 +1447,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeysById,
     activeKeysById,
   } = useSidebarThreads({
+    collapsedNestKeys,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -1461,14 +1487,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreads,
     loadedThreads: threads,
   });
-  const { nestRows, toggleNest } = useSidebarNesting({
-    lists: [
+  const nestRows = sidebarNestRows(
+    [
       pinnedThreads,
       ...(projectFolders === null ? [activeThreads] : projectFolders.map((f) => f.threads)),
       visibleWorkingThreads,
     ],
-    routeKey: routeRowThreadKey,
-  });
+    collapsedNestKeys,
+    routeRowThreadKey,
+  );
+  // A nested row lists in its parent's order, so a drop would write keys that order ignores.
+  const draggableThreadKeys =
+    nestRows.size === 0
+      ? listedDraggableThreadKeys
+      : new Set(
+          [...listedDraggableThreadKeys].filter((key) => (nestRows.get(key)?.depth ?? 0) === 0),
+        );
   const orderedThreadKeys =
     nestRows.size === 0
       ? outlineOrderedThreadKeys
@@ -3274,19 +3308,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
-        // Listed threads of the same project, leaving out this thread and the ones under it.
+        const nestParent = (candidate: EnvironmentThreadShell) =>
+          candidate.nestedUnderThreadId
+            ? threadByKeyRef.current.get(
+                scopedThreadKey(
+                  scopeThreadRef(candidate.environmentId, candidate.nestedUnderThreadId),
+                ),
+              )
+            : undefined;
+        // Listed threads, leaving out this thread and the ones under it.
         const nestsUnderThread = (candidate: EnvironmentThreadShell | undefined) => {
           for (let depth = 0; candidate && depth < 64; depth += 1) {
             if (candidate.id === thread.id) return true;
-            candidate = candidate.nestedUnderThreadId
-              ? threadByKeyRef.current.get(
-                  scopedThreadKey(
-                    scopeThreadRef(candidate.environmentId, candidate.nestedUnderThreadId),
-                  ),
-                )
-              : undefined;
+            candidate = nestParent(candidate);
           }
           return false;
+        };
+        const nestDepth = (candidate: EnvironmentThreadShell) => {
+          let depth = 0;
+          for (let up = nestParent(candidate); up && depth < 64; up = nestParent(up)) depth += 1;
+          return depth;
         };
         const nestTargets = fromSearch
           ? []
@@ -3294,9 +3335,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               .filter(
                 (candidate) =>
                   candidate.environmentId === thread.environmentId &&
-                  candidate.projectId === thread.projectId &&
+                  candidate.archivedAt === null &&
+                  !settledThreadKeysRef.current.has(threadShellKey(candidate)) &&
+                  !snoozedThreadKeysRef.current.has(threadShellKey(candidate)) &&
                   candidate.id !== thread.nestedUnderThreadId &&
                   !nestsUnderThread(candidate),
+              )
+              // Shallow threads are the usual parents, so they must survive the cap.
+              .toSorted(
+                (a, b) => nestDepth(a) - nestDepth(b) || b.updatedAt.localeCompare(a.updatedAt),
               )
               .slice(0, 20);
         const snoozePresets = resolveSnoozePresets(
@@ -4177,7 +4224,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (projectFolders !== null && item.marker === "active-placeholder") {
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
-                          const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                          const showMore = !folder.collapsed && folder.hiddenRowCount > 0;
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
@@ -4217,10 +4264,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   />
                                   {showMore
                                     ? gt`${plural(
-                                        { count: folder.hiddenThreads.length },
+                                        { count: folder.hiddenRowCount },
                                         {
-                                          one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                          other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                          one: part`Show ${{ count: folder.hiddenRowCount }} more`,
+                                          other: part`Show ${{ count: folder.hiddenRowCount }} more`,
                                         },
                                       )}`
                                     : gt`Show less`}

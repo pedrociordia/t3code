@@ -17,27 +17,13 @@ const CollapsedNestKeys = Schema.Array(Schema.String);
 const MAX_COLLAPSED_NESTS = 200;
 const NO_COLLAPSED_NESTS: ReadonlyArray<string> = [];
 
-/**
- * The tree rows of threads listed under another thread, by thread key, and the per-device
- * collapse state. Each list nests on its own, so a thread whose parent lists elsewhere is a root.
- */
-export function useSidebarNesting(input: {
-  readonly lists: ReadonlyArray<readonly EnvironmentThreadShell[]>;
-  readonly routeKey: string | null;
-}) {
+/** The per-device set of threads whose nested threads the user closed. */
+export function useCollapsedNests() {
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_NESTS_KEY,
     NO_COLLAPSED_NESTS,
     CollapsedNestKeys,
   );
-  const collapsedKeys = new Set(stored);
-  const nestRows = new Map<string, ThreadNestRow<EnvironmentThreadShell>>();
-  for (const list of input.lists) {
-    if (!hasNestedThreads(list)) continue;
-    for (const row of nestThreadList(list, { collapsedKeys, visibleKey: input.routeKey })) {
-      if (row.depth > 0 || row.descendantCount > 0) nestRows.set(row.key, row);
-    }
-  }
   const toggleNest = (threadKey: string) => {
     setStored((keys) =>
       keys.includes(threadKey)
@@ -45,7 +31,26 @@ export function useSidebarNesting(input: {
         : [...keys, threadKey].slice(-MAX_COLLAPSED_NESTS),
     );
   };
-  return { nestRows, toggleNest };
+  return { collapsedKeys: new Set(stored), toggleNest };
+}
+
+/**
+ * The tree rows of threads listed under another thread, by thread key. Each list nests on its
+ * own, so a thread whose parent lists elsewhere is a root.
+ */
+export function sidebarNestRows(
+  lists: ReadonlyArray<readonly EnvironmentThreadShell[]>,
+  collapsedKeys: ReadonlySet<string>,
+  routeKey: string | null,
+) {
+  const nestRows = new Map<string, ThreadNestRow<EnvironmentThreadShell>>();
+  for (const list of lists) {
+    if (!hasNestedThreads(list)) continue;
+    for (const row of nestThreadList(list, { collapsedKeys, visibleKey: routeKey })) {
+      if (row.depth > 0 || row.descendantCount > 0) nestRows.set(row.key, row);
+    }
+  }
+  return nestRows;
 }
 
 /** Opens or closes the threads listed under a row. Closed, it shows how many it hides. */
