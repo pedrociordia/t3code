@@ -3889,13 +3889,19 @@ const make = Effect.gen(function* () {
                 );
               // A retry leaves the thread's group to the user. One that raced the first call
               // only shows as a replay.
-              if (!isRetryOfAcceptedCreation && !created.replayed)
+              if (!isRetryOfAcceptedCreation && !created.replayed) {
+                yield* SpawnGroup.nestSpawnedThread(
+                  threadManagement,
+                  threadId,
+                  scope.thread.threadId,
+                );
                 yield* SpawnGroup.groupSpawnedThread(
                   scope,
                   threadManagement,
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
                 );
+              }
               return {
                 threadId,
                 link: formatThreadLink(
