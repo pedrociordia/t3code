@@ -1466,7 +1466,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="min-w-0 truncate text-xs font-medium text-secondary-label"
       dir={textDirection(agentDepartment.name)}
     >
-      {`${agentDepartment.emoji} ${agentDepartment.name}`.trim()}
+      {agentDepartment.emoji}{" "}
+      <span className={cn(variant !== "card" && agentDepartment.emoji && "@max-[14rem]:sr-only")}>
+        {agentDepartment.name}
+      </span>
     </span>
   ) : null;
   const compactEnvironment =
@@ -1843,6 +1846,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
                 rowSurfaceClassName,
+                "@container",
                 outline && skipOffscreenClassName,
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"

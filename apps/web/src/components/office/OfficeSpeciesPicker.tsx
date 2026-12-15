@@ -6,7 +6,7 @@ import { OfficeAvatar } from "../sidebar/OfficeAvatar";
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 
-/** Picks a Pokémon by its portrait. `family` lists that Pokémon's forms first. */
+/** Picks a Pokémon by its portrait: `family` first, the ones already taken last. */
 export function OfficeSpeciesPicker(props: {
   readonly label: string;
   readonly value: string;
@@ -14,17 +14,17 @@ export function OfficeSpeciesPicker(props: {
   readonly isTaken?: ((name: string) => boolean) | undefined;
   readonly onChange: (name: string) => void;
 }) {
-  const { label, value, family, isTaken, onChange } = props;
+  const { label, value, isTaken, onChange } = props;
   const gt = useGT();
   const group = useId();
   const [query, setQuery] = useState("");
+  const [openedWith] = useState(value);
+  const family = props.family ?? openedWith;
   const search = query.trim().toLowerCase();
   const matches = OFFICE_SPECIES.filter(({ name }) => name.toLowerCase().includes(search));
-  const inFamily = (name: string) => family !== undefined && sameOfficeFamily(family, name);
-  const options = [
-    ...matches.filter(({ name }) => inFamily(name)),
-    ...matches.filter(({ name }) => !inFamily(name)),
-  ];
+  const isFree = (name: string) => name === value || isTaken?.(name) !== true;
+  const rank = (name: string) => (sameOfficeFamily(family, name) ? 0 : isFree(name) ? 1 : 2);
+  const options = matches.toSorted((left, right) => rank(left.name) - rank(right.name));
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="mb-2 flex w-full items-baseline gap-2 font-medium text-sm">
@@ -46,7 +46,6 @@ export function OfficeSpeciesPicker(props: {
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1 p-2">
               {options.map((species) => {
-                const taken = species.name !== value && isTaken?.(species.name) === true;
                 return (
                   <label
                     key={species.name}
@@ -58,7 +57,7 @@ export function OfficeSpeciesPicker(props: {
                       name={group}
                       value={species.name}
                       checked={species.name === value}
-                      disabled={taken}
+                      disabled={!isFree(species.name)}
                       onChange={() => onChange(species.name)}
                     />
                     <OfficeAvatar
