@@ -769,6 +769,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.group.set":
+    case "thread.nest.set":
     case "thread.tool-overrides.set":
     case "thread.visit":
     case "thread.mark-unread":
@@ -2006,6 +2007,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+
+  // The walk is bounded so a cycle written before this check, or a very deep chain, still ends.
+  const refuseNestingCycle = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.nest.set" }>,
+  ) {
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    let ancestorId = command.parentThreadId;
+    for (let depth = 0; ancestorId !== null && depth < 64; depth++) {
+      if (ancestorId === command.threadId)
+        return yield* reject("A thread cannot be nested under itself or one of its own threads.");
+      const ancestor = yield* projectionStore
+        .getThread(ancestorId)
+        .pipe(Effect.mapError(() => reject(`Thread ${ancestorId} was not found.`)));
+      if (depth === 0 && ancestor.deletedAt !== null)
+        return yield* reject(`Thread ${ancestorId} is deleted.`);
+      ancestorId = ancestor.nestedUnderThreadId ?? null;
+    }
+  });
 
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -4935,6 +4959,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pin.reorder"
           | "thread.tag.set"
           | "thread.group.set"
+          | "thread.nest.set"
           | "thread.tool-overrides.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
@@ -5059,6 +5084,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (sameThreadGroup(command.group, thread.group)) return;
+    }
+    if (command.type === "thread.nest.set") {
+      if ((thread.nestedUnderThreadId ?? null) === command.parentThreadId) return;
+      yield* refuseNestingCycle(command);
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -5781,6 +5810,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
+        case "thread.nest.set":
+          return { ...thread, nestedUnderThreadId: command.parentThreadId };
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -6334,6 +6365,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         // Like a tag, a group is organization and not activity. Older clients decode this event.
         case "thread.group.set":
+        case "thread.nest.set":
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
@@ -18255,6 +18287,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.group.set":
+      case "thread.nest.set":
       case "thread.tool-overrides.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
@@ -18761,6 +18794,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // Nesting under the current parent changes nothing; a launch claims its command id this way.
+          command.type === "thread.nest.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

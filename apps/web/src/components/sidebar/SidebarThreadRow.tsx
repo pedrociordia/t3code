@@ -140,6 +140,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { SidebarNestToggle } from "./SidebarThreadNesting";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -868,6 +869,12 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  /** How many threads up the row lists under, such as the thread that launched it. */
+  nestDepth?: number | undefined;
+  /** Every thread listed under this row. */
+  nestedCount?: number | undefined;
+  nestCollapsed?: boolean | undefined;
+  onToggleNest?: ((threadKey: string) => void) | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1475,6 +1482,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       onThreadActivate={onThreadActivate}
     />
   );
+  const nestToggle =
+    props.nestedCount && props.onToggleNest ? (
+      <SidebarNestToggle
+        threadKey={threadKey}
+        count={props.nestedCount}
+        collapsed={props.nestCollapsed === true}
+        onToggle={props.onToggleNest}
+      />
+    ) : null;
+  // Static padding, so nesting repaints nothing. Past four levels rows stop stepping in, so a
+  // deep tree keeps room for its titles.
+  const nestStyle = props.nestDepth
+    ? { paddingInlineStart: `calc(var(--spacing) * ${4 * Math.min(props.nestDepth, 4)})` }
+    : undefined;
   const draftIndicator = hasUnsentDraft ? (
     <SharedTooltipTrigger
       render={
@@ -1865,6 +1886,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         data-sidebar-section={props.section}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
+        style={nestStyle ? { ...sortableRootProps.style, ...nestStyle } : sortableRootProps.style}
         className={cn(
           "list-none",
           !outline && skipOffscreenClassName,
@@ -1943,6 +1965,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {nestToggle}
             {inFolder ? null : (
               <span
                 className={cn(
@@ -2141,7 +2164,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        ...nestStyle,
+        containIntrinsicSize: `auto ${cardHeight}`,
+      }}
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
@@ -2191,6 +2218,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {nestToggle}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the

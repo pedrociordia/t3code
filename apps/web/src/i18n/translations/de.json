@@ -23657,5 +23657,10 @@
   "eead8fb1948e63ad": "Bei diesem Nutzungsanteil wechseln",
   "7c584358c71bcd11": "Nutzung Kontingent Limit wechseln nächstes Konto Abo Instanz",
   "9d7ea6677e439e95": "Konten, das erste wird zuerst genutzt",
-  "472f5518d891bf45": ["Über ", ["name"], " wechseln"]
+  "472f5518d891bf45": ["Über ", ["name"], " wechseln"],
+  "f87d2d384e3b23b9": "Thread konnte nicht verschoben werden",
+  "a555c1dcec36c7b8": "Unterordnen unter",
+  "7d7ac887e18608c0": "Auf oberste Ebene verschieben",
+  "8731711799fdeb5f": "Untergeordnete Threads anzeigen",
+  "7c485f9cded8b968": "Untergeordnete Threads ausblenden"
 }

@@ -527,6 +527,16 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;
+        case "nest":
+          command = {
+            ...common,
+            type: "thread.nest.set",
+            parentThreadId: yield* required(input.parentThreadId, "parentThreadId"),
+          };
+          break;
+        case "unnest":
+          command = { ...common, type: "thread.nest.set", parentThreadId: null };
+          break;
         case "pin": {
           // Always send a key, as the client does: the reducer ignores it for a
           // thread that is already pinned, and a projection read before this

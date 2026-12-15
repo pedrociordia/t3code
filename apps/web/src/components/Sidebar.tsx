@@ -270,6 +270,7 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { useSidebarNesting } from "./sidebar/SidebarThreadNesting";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -1027,6 +1028,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
+  const setThreadNest = useOrchestrationCommand(threadEnvironment.setNest, {
+    reportFailure: false,
+  });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => {
       toastManager.add(
@@ -1438,20 +1442,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const setThreadGroups = useSetThreadGroups();
-  const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
-    useSidebarOutlines({
-      sections: [
-        ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
-        ["working", workingShelfExpanded ? visibleWorkingThreads : []],
-        ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
-        ["settled", settledShelfExpanded ? renderedSettledThreads : []],
-      ],
-      routeKey: routeRowThreadKey,
-      threadKeys: allOrderedThreadKeys,
-      settledThreads,
-      loadedThreads: threads,
-    });
+  const {
+    outlines,
+    groupOutlines,
+    groupOutlinesByGroup,
+    toggleGroup,
+    orderedThreadKeys: outlineOrderedThreadKeys,
+  } = useSidebarOutlines({
+    sections: [
+      ["pinned", pinnedThreads],
+      ["active", projectFolders === null ? activeThreads : []],
+      ["working", workingShelfExpanded ? visibleWorkingThreads : []],
+      ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+      ["settled", settledShelfExpanded ? renderedSettledThreads : []],
+    ],
+    routeKey: routeRowThreadKey,
+    threadKeys: allOrderedThreadKeys,
+    settledThreads,
+    loadedThreads: threads,
+  });
+  const { nestRows, toggleNest } = useSidebarNesting({
+    lists: [
+      pinnedThreads,
+      ...(projectFolders === null ? [activeThreads] : projectFolders.map((f) => f.threads)),
+      visibleWorkingThreads,
+    ],
+    routeKey: routeRowThreadKey,
+  });
+  const orderedThreadKeys =
+    nestRows.size === 0
+      ? outlineOrderedThreadKeys
+      : outlineOrderedThreadKeys.filter((key) => nestRows.get(key)?.hidden !== true);
   // Unpin group also covers pinned members the outline hides (other projects, snoozed, settled),
   // since any of them would bring the group back to Pinned.
   const pinnedThreadsByGroup = threadGroups(
@@ -2361,7 +2382,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       list.flatMap((thread): SidebarListItem[] => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         const outline = outlines.get(key);
-        if (!outline) return [{ kind: "thread", key, section }];
+        if (!outline)
+          return [
+            {
+              kind: "thread",
+              key,
+              section,
+              ...(nestRows.get(key)?.hidden ? { hidden: true } : {}),
+            },
+          ];
         const group = outline.group.id;
         return [
           ...(outline.members[0] === thread
@@ -2430,7 +2459,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? ":" + item.group + (item.hidden ? ":hidden" : "")
             : item.kind === "group" && item.collapsed
               ? ":collapsed"
-              : ""),
+              : item.kind === "thread" && item.hidden
+                ? ":hidden"
+                : ""),
     )
     .join("\n");
   const [sidebarListItemsState, setSidebarListItems] = useState(sidebarListItemsFresh);
@@ -3243,6 +3274,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
+        // Listed threads of the same project, leaving out this thread and the ones under it.
+        const nestsUnderThread = (candidate: EnvironmentThreadShell | undefined) => {
+          for (let depth = 0; candidate && depth < 64; depth += 1) {
+            if (candidate.id === thread.id) return true;
+            candidate = candidate.nestedUnderThreadId
+              ? threadByKeyRef.current.get(
+                  scopedThreadKey(
+                    scopeThreadRef(candidate.environmentId, candidate.nestedUnderThreadId),
+                  ),
+                )
+              : undefined;
+          }
+          return false;
+        };
+        const nestTargets = fromSearch
+          ? []
+          : [...threadByKeyRef.current.values()]
+              .filter(
+                (candidate) =>
+                  candidate.environmentId === thread.environmentId &&
+                  candidate.projectId === thread.projectId &&
+                  candidate.id !== thread.nestedUnderThreadId &&
+                  !nestsUnderThread(candidate),
+              )
+              .slice(0, 20);
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -3294,6 +3350,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
                 snoozePresets,
                 confirmsDelete: confirmThreadDelete,
+                nestTargets: nestTargets.map((target) => ({
+                  threadId: target.id,
+                  title: target.title,
+                })),
+                nested: thread.nestedUnderThreadId != null,
               },
               messages,
             ),
@@ -3319,6 +3380,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   messages,
                 );
           if (preset) attemptSnooze(threadRef, preset);
+          return;
+        }
+        if (clicked.value.startsWith("nest:") || clicked.value === "unnest") {
+          const parentId = clicked.value.slice("nest:".length);
+          const parent =
+            clicked.value === "unnest"
+              ? null
+              : nestTargets.find((target) => target.id === parentId);
+          if (parent === undefined) return;
+          const result = await setThreadNest({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId, parentThreadId: parent?.id ?? null },
+          });
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt`Could not move the thread`,
+                description:
+                  thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+                  gt`An error occurred.`,
+              }),
+            );
+          }
           return;
         }
         switch (clicked.value) {
@@ -3851,6 +3936,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const nest = outline ? undefined : nestRows.get(threadKey);
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -3872,6 +3958,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
+                          nestDepth={nest?.depth}
+                          nestedCount={nest?.descendantCount}
+                          nestCollapsed={nest?.collapsed}
+                          onToggleNest={toggleNest}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -4103,6 +4193,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
+                            if (nestRows.get(threadShellKey(thread))?.hidden) continue;
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }
                           if (showMore || folder.canShowLess) {

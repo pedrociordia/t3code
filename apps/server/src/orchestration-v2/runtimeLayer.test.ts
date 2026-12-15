@@ -3302,6 +3302,43 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         DateTime.toEpochMillis(untaggedShell.updatedAt),
       );
 
+      const nestParentId = ThreadId.make("lifecycle-nest-parent");
+      yield* orchestrator.dispatch({
+        ...create,
+        commandId: CommandId.make("lifecycle-nest-parent-create"),
+        threadId: nestParentId,
+      });
+      const setNest = (commandId: string, child: ThreadId, parentThreadId: ThreadId | null) =>
+        orchestrator.dispatch({
+          type: "thread.nest.set",
+          commandId: CommandId.make(commandId),
+          threadId: child,
+          parentThreadId,
+        });
+      yield* setNest("lifecycle-nest", threadId, nestParentId);
+      assert.equal(
+        shellOf(yield* orchestrator.getShellSnapshot()).nestedUnderThreadId,
+        nestParentId,
+      );
+      // A thread cannot list under itself or under a thread listed under it.
+      for (const [step, child, parent] of [
+        ["self", threadId, threadId],
+        ["cycle", nestParentId, threadId],
+      ] as const) {
+        assert.instanceOf(
+          yield* setNest(`lifecycle-nest-${step}`, child, parent).pipe(Effect.flip),
+          Orchestrator.OrchestratorDispatchError,
+          step,
+        );
+      }
+      yield* setNest("lifecycle-unnest", threadId, null);
+      const unnestedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      assert.isUndefined(unnestedShell.nestedUnderThreadId);
+      assert.equal(
+        DateTime.toEpochMillis(unnestedShell.updatedAt),
+        DateTime.toEpochMillis(taggedShell.updatedAt),
+      );
+
       const group = { id: "handoff", name: "Remote work" };
       const setGroup = (commandId: string, expectedGroup: typeof group | null = null) =>
         orchestrator.dispatch({

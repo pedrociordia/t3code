@@ -25275,5 +25275,10 @@
   "eead8fb1948e63ad": "Przełącz przy tym procencie użycia",
   "7c584358c71bcd11": "użycie limit przełącz następne konto subskrypcja instancja",
   "9d7ea6677e439e95": "Konta, pierwsze używane jako pierwsze",
-  "472f5518d891bf45": ["Uwzględnij ", ["name"], " w rotacji"]
+  "472f5518d891bf45": ["Uwzględnij ", ["name"], " w rotacji"],
+  "f87d2d384e3b23b9": "Nie udało się przenieść wątku",
+  "a555c1dcec36c7b8": "Zagnieźdź pod",
+  "7d7ac887e18608c0": "Przenieś na najwyższy poziom",
+  "8731711799fdeb5f": "Pokaż zagnieżdżone wątki",
+  "7c485f9cded8b968": "Ukryj zagnieżdżone wątki"
 }

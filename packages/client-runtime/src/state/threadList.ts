@@ -16,6 +16,7 @@ import {
   type ThreadSearchShell,
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
+import { hasNestedThreads, nestedParentKey, nestedThreadOrder } from "./threadNesting.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
@@ -149,6 +150,7 @@ export type PartitionableThread = Pick<
   | "latestUserAuthoredMessageAt"
   | "latestUserMessageAt"
   | "lineage"
+  | "nestedUnderThreadId"
   | "pendingGuestMessageCount"
   | "pendingSubagentRequest"
   | "pendingUserInputAt"
@@ -220,19 +222,13 @@ export function partitionThreadList<T extends PartitionableThread>(
   const snoozed: T[] = [];
   const settled: T[] = [];
 
+  const placed: Array<{ readonly key: string; section: ThreadListSection; readonly thread: T }> =
+    [];
   for (const thread of visibleThreads) {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     const overridden = input.overrideThread?.(thread, key) ?? null;
     if (overridden !== null) {
-      pushToSection(
-        overridden.section,
-        overridden.thread,
-        pinned,
-        active,
-        working,
-        snoozed,
-        settled,
-      );
+      placed.push({ key, section: overridden.section, thread: overridden.thread });
       continue;
     }
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
@@ -256,21 +252,30 @@ export function partitionThreadList<T extends PartitionableThread>(
         !thread.group &&
         checkWorking(thread),
     });
-    pushToSection(section, thread, pinned, active, working, snoozed, settled);
+    placed.push({ key, section, thread });
   }
+  if (hasNestedThreads(visibleThreads)) placeNestedThreads(placed);
+  for (const { section, thread } of placed)
+    pushToSection(section, thread, pinned, active, working, snoozed, settled);
 
   placePinnedGroups(pinned, active);
-  const pinnedThreads = adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinned));
+  const pinnedThreads = nestedThreadOrder(
+    adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinned)),
+  );
   // Project folders show flat rows, so hidden groups must not change send order.
-  const activeThreads = input.sortActiveBySend
-    ? sortWorkingThreadsBySend(active)
-    : adjacentGroupMembers(
-        workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
-          : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
-        true,
-      );
-  const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
+  const activeThreads = nestedThreadOrder(
+    input.sortActiveBySend
+      ? sortWorkingThreadsBySend(active)
+      : adjacentGroupMembers(
+          workingShelfEnabled
+            ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
+            : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
+          true,
+        ),
+  );
+  const workingThreads = nestedThreadOrder(
+    adjacentGroupMembers(sortWorkingThreadsBySend(working), true),
+  );
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
@@ -295,6 +300,37 @@ export function partitionThreadList<T extends PartitionableThread>(
     ],
     nextSnoozeWakeAt,
   };
+}
+
+const NESTING_SECTIONS: ReadonlySet<ThreadListSection> = new Set(["pinned", "active", "working"]);
+
+/**
+ * An open thread lists in the section of the thread it is nested under, so it stays with that
+ * thread instead of moving to Working while it runs. Pinning, snoozing, and settling a nested
+ * thread still apply to that thread alone.
+ */
+function placeNestedThreads<
+  T extends Pick<PartitionableThread, "environmentId" | "nestedUnderThreadId">,
+>(placed: Array<{ readonly key: string; section: ThreadListSection; readonly thread: T }>) {
+  const byKey = new Map(placed.map((entry) => [entry.key, entry] as const));
+  const resolved = new Map<string, ThreadListSection>();
+  const resolve = (key: string, seen: Set<string>): ThreadListSection | undefined => {
+    const entry = byKey.get(key);
+    if (entry === undefined) return undefined;
+    const known = resolved.get(key);
+    if (known !== undefined) return known;
+    let section = entry.section;
+    const parentKey = nestedParentKey(entry.thread);
+    if ((section === "active" || section === "working") && parentKey !== null && !seen.has(key)) {
+      seen.add(key);
+      const parentSection = resolve(parentKey, seen);
+      if (parentSection !== undefined && NESTING_SECTIONS.has(parentSection))
+        section = parentSection;
+    }
+    resolved.set(key, section);
+    return section;
+  };
+  for (const entry of placed) entry.section = resolve(entry.key, new Set()) ?? entry.section;
 }
 
 function pushToSection<T>(

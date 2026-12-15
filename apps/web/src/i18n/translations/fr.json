@@ -23694,5 +23694,10 @@
   "eead8fb1948e63ad": "Changer à ce pourcentage d’utilisation",
   "7c584358c71bcd11": "utilisation quota limite changer compte suivant abonnement instance",
   "9d7ea6677e439e95": "Comptes, le premier est utilisé en premier",
-  "472f5518d891bf45": ["Passer par ", ["name"]]
+  "472f5518d891bf45": ["Passer par ", ["name"]],
+  "f87d2d384e3b23b9": "Impossible de déplacer le fil",
+  "a555c1dcec36c7b8": "Imbriquer sous",
+  "7d7ac887e18608c0": "Placer au premier niveau",
+  "8731711799fdeb5f": "Afficher les fils imbriqués",
+  "7c485f9cded8b968": "Masquer les fils imbriqués"
 }
