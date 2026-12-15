@@ -185,7 +185,10 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { resolveSidebarRowLayout, withoutSidebarRowItem } from "./sidebar/sidebarRowLayout";
+import {
+  resolveSidebarRowLayout,
+  withoutRepeatedSidebarRowItems,
+} from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
@@ -1288,16 +1291,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   // A lone computer or project is the same on every row, so naming it tells nothing apart.
-  const rowLayout = (
-    [
-      ["environment", environmentLabelById.size > 1],
-      ["projectIcon", projects.length > 1],
-      ["projectName", projects.length > 1],
-    ] as const
-  ).reduce(
-    (layout, [id, shown]) => (shown ? layout : withoutSidebarRowItem(layout, id)),
-    resolveSidebarRowLayout(storedRowLayout),
-  );
+  const rowLayout = withoutRepeatedSidebarRowItems(resolveSidebarRowLayout(storedRowLayout), [
+    ...(environmentLabelById.size > 1 ? [] : (["environment"] as const)),
+    ...(projects.length > 1 ? [] : (["projectIcon", "projectName"] as const)),
+  ]);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;

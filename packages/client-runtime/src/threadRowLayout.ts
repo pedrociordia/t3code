@@ -263,6 +263,28 @@ export function withoutSidebarRowItem(
   return moveSidebarRowToken(layout, id, "hidden", Number.POSITIVE_INFINITY);
 }
 
+/** Hides items that read the same on every row. A top line this empties takes the title. */
+export function withoutRepeatedSidebarRowItems(
+  layout: SidebarRowLayout,
+  repeated: ReadonlyArray<SidebarRowItemId>,
+): SidebarRowLayout {
+  const isBare = (line: ReadonlyArray<SidebarRowToken>) =>
+    line.every((token) => token.id === "time" || token.id === "spacer");
+  const shown = repeated.reduce(withoutSidebarRowItem, layout);
+  if (
+    isBare(layout.top) ||
+    !isBare(shown.top) ||
+    !shown.middle.some((token) => token.id === "title")
+  ) {
+    return shown;
+  }
+  return {
+    ...shown,
+    top: [...shown.middle, ...shown.top.filter((token) => token.id !== "spacer")],
+    middle: [],
+  };
+}
+
 export type SidebarRowVisibleLine = Exclude<SidebarRowLine, "hidden">;
 
 /**

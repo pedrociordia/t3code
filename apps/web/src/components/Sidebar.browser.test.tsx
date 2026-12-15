@@ -1053,6 +1053,18 @@ describe("sidebar thread card layout", () => {
       heights: [64, 64, 64, 64, 64],
       environments: 1,
     },
+    {
+      // With nothing left to tell rows apart, the title joins the time instead of sitting under it.
+      name: "one environment and one project",
+      layout: {
+        top: ["projectIcon", "projectName", "spacer", "time"],
+        middle: ["title"],
+        bottom: ["environment:wide", "branch", "spacer", "pullRequest", "issues", "agents"],
+      },
+      heights: [40, 58, 58, 58, 58],
+      environments: 1,
+      projects: 1,
+    },
   ])("$name: every card fits the height it reserves", async (row) => {
     const { layout, heights } = row;
     const environments = "environments" in row ? row.environments : 2;
@@ -1076,11 +1088,14 @@ describe("sidebar thread card layout", () => {
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");
     const remoteLabel = "Studio Mac mini in the back office";
-    const longProject = {
-      ...project("long"),
-      title: longName,
-      ...(environments === 2 && { environmentId: remoteId }),
-    };
+    const longProject =
+      "projects" in row
+        ? shortProject
+        : {
+            ...project("long"),
+            title: longName,
+            ...(environments === 2 && { environmentId: remoteId }),
+          };
     const environmentId = shortProject.environmentId;
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
       { environmentId, label: "This Mac" },
@@ -1156,7 +1171,9 @@ describe("sidebar thread card layout", () => {
         [remoteId, serverConfig],
       ]),
     );
-    vi.mocked(useProjects).mockReturnValue([shortProject, longProject]);
+    vi.mocked(useProjects).mockReturnValue(
+      longProject === shortProject ? [shortProject] : [shortProject, longProject],
+    );
     vi.mocked(useQuietThreadShells).mockReturnValue(states.map(thread));
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
