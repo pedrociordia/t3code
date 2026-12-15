@@ -79,6 +79,7 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  instanceId?: ProviderInstanceId;
   settings?: UnifiedSettings;
   providers?: ReadonlyArray<ServerProvider>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
@@ -107,7 +108,7 @@ function Picker(props: {
       type="button"
       onClick={() =>
         onProviderModelSelectStable(
-          props.thread.modelSelection.instanceId,
+          props.instanceId ?? props.thread.modelSelection.instanceId,
           props.model ?? stored.model,
         )
       }
@@ -206,4 +207,33 @@ it("keeps a started thread's hidden model when its checked row is picked again",
   for (const [call] of setModelSelection.mock.calls) {
     expect(call).not.toMatchObject({ input: { modelSelection: { model: "gpt-6-astra" } } });
   }
+});
+
+it("marks only a pick that moves the thread to another account", async () => {
+  setup().setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const other = ProviderInstanceId.make("cursor_other");
+  const bothAccounts = [providers[0]!, { ...providers[0]!, instanceId: other }];
+  const accountPick = (id: string) =>
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft(scopeThreadRef(environmentId, ThreadId.make(id)))?.accountPick;
+  const pick = page.getByRole("button", { name: "Pick the model" });
+  for (const id of ["thread-other-account", "thread-same-account"]) {
+    const thread = cursorThread(id);
+    appAtomRegistry.set(shellAtom(thread.id), thread);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Picker
+          thread={thread}
+          runtime={null}
+          model="auto-smart"
+          providers={bothAccounts}
+          {...(id === "thread-other-account" ? { instanceId: other } : {})}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await pick.click();
+  }
+  expect(accountPick("thread-other-account")).toEqual({ sentFrom: null });
+  expect(accountPick("thread-same-account")).toBeUndefined();
 });

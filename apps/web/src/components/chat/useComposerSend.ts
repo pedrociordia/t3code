@@ -1738,6 +1738,13 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        useComposerDraftStore
+          .getState()
+          .markAccountPickSent(
+            scopeThreadRef(environmentId, threadIdForSend),
+            ctxSelectedModelSelection.instanceId,
+            activeThread.modelSelection.instanceId,
+          );
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

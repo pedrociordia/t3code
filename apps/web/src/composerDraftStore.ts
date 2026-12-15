@@ -384,6 +384,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
   modelSelectionExplicit: Schema.optionalKey(Schema.Boolean),
+  accountPick: Schema.optionalKey(Schema.Struct({ sentFrom: Schema.NullOr(ProviderInstanceId) })),
   runtimeMode: Schema.optionalKey(RuntimeMode),
   interactionMode: Schema.optionalKey(ProviderInteractionMode),
 });
@@ -517,6 +518,11 @@ export interface ComposerThreadDraftState {
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
   activeProvider: ProviderInstanceId | null;
   modelSelectionExplicit?: boolean;
+  /**
+   * The user moved this started thread to another account. `sentFrom` is the account the thread
+   * was on when a message carried the pick, or null while no message has.
+   */
+  accountPick?: { readonly sentFrom: ProviderInstanceId | null };
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
 }
@@ -706,10 +712,18 @@ interface ComposerDraftStoreState {
       explicit?: boolean;
       /** Replace existing options even when the incoming selection has none. */
       replaceOptions?: boolean;
+      /** The pick moves a started thread to another account, so it outlives an account rotation. */
+      accountPicked?: boolean;
     },
   ) => void;
   /** Lets the thread's model show again once the server accepted this exact pick. */
   releaseModelSelection: (threadRef: ScopedThreadRef, modelSelection: ModelSelection) => void;
+  /** A message carried this account pick, so the thread's next account change settles it. */
+  markAccountPickSent: (
+    threadRef: ScopedThreadRef,
+    instanceId: ProviderInstanceId,
+    sentFrom: ProviderInstanceId,
+  ) => void;
   applyStickyState: (threadRef: ComposerThreadTarget) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
@@ -997,11 +1011,21 @@ function composerDraftContent({
   modelSelectionByProvider: _modelSelectionByProvider,
   activeProvider: _activeProvider,
   modelSelectionExplicit: _modelSelectionExplicit,
+  accountPick: _accountPick,
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
   ...content
 }: ComposerThreadDraftState) {
   return content;
+}
+
+function withoutModelPick(draft: ComposerThreadDraftState): ComposerThreadDraftState {
+  const {
+    modelSelectionExplicit: _modelSelectionExplicit,
+    accountPick: _accountPick,
+    ...retained
+  } = draft;
+  return { ...retained, activeProvider: null, modelSelectionByProvider: {} };
 }
 
 export function composerFileDedupKey(
@@ -2319,6 +2343,7 @@ function normalizePersistedDraftsByThreadId(
     let modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>> = {};
     let activeProvider: ProviderInstanceId | null = null;
     let modelSelectionExplicit: true | undefined = undefined;
+    let accountPick: ComposerThreadDraftState["accountPick"] = undefined;
 
     if (
       draftCandidate.modelSelectionByProvider &&
@@ -2329,6 +2354,11 @@ function normalizePersistedDraftsByThreadId(
       );
       activeProvider = normalizeProviderInstanceId(draftCandidate.activeProvider);
       modelSelectionExplicit = draftCandidate.modelSelectionExplicit === true ? true : undefined;
+      if (modelSelectionExplicit && draftCandidate.accountPick) {
+        accountPick = {
+          sentFrom: normalizeProviderInstanceId(draftCandidate.accountPick.sentFrom),
+        };
+      }
     } else {
       const normalizedModelOptions =
         normalizeProviderModelOptions(
@@ -2405,6 +2435,7 @@ function normalizePersistedDraftsByThreadId(
             modelSelectionByProvider: compactModelSelectionByProvider(modelSelectionByProvider),
             activeProvider,
             ...(modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+            ...(accountPick ? { accountPick } : {}),
           }
         : {}),
       ...(runtimeMode ? { runtimeMode } : {}),
@@ -2447,6 +2478,7 @@ function stripLegacyModelSeedsFromEmptyDraftSessions(
         activeProvider: _activeProvider,
         modelSelectionByProvider: _modelSelectionByProvider,
         modelSelectionExplicit: _modelSelectionExplicit,
+        accountPick: _accountPick,
         ...retained
       } = draft;
       return retained.runtimeMode || retained.interactionMode ? [[threadKey, retained]] : [];
@@ -2608,6 +2640,7 @@ export function partializeComposerDraftStoreState(
             ),
             activeProvider: draft.activeProvider,
             ...(draft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+            ...(draft.accountPick ? { accountPick: draft.accountPick } : {}),
           }
         : {}),
       ...(draft.runtimeMode ? { runtimeMode: draft.runtimeMode } : {}),
@@ -2891,6 +2924,7 @@ function toHydratedThreadDraft(
     modelSelectionByProvider,
     activeProvider,
     ...(persistedDraft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
+    ...(persistedDraft.accountPick ? { accountPick: persistedDraft.accountPick } : {}),
     runtimeMode: persistedDraft.runtimeMode ?? null,
     interactionMode: persistedDraft.interactionMode ?? null,
   };
@@ -3435,7 +3469,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             ) {
               return state;
             }
-            const { modelSelectionExplicit: _modelSelectionExplicit, ...retained } = base;
+            const {
+              modelSelectionExplicit: _modelSelectionExplicit,
+              accountPick: _accountPick,
+              ...retained
+            } = base;
             const nextDraft: ComposerThreadDraftState = {
               ...retained,
               modelSelectionByProvider: nextMap,
@@ -3540,12 +3578,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             ) {
               return state;
             }
-            const { modelSelectionExplicit: _previousExplicit, ...restBase } = base;
+            const {
+              modelSelectionExplicit: _previousExplicit,
+              accountPick: _previousAccountPick,
+              ...restBase
+            } = base;
             const nextDraft: ComposerThreadDraftState = {
               ...restBase,
               modelSelectionByProvider: nextMap,
               activeProvider: nextActiveProvider,
               ...(opts?.explicit === true ? { modelSelectionExplicit: true as const } : {}),
+              ...(opts?.explicit === true && opts.accountPicked
+                ? { accountPick: { sentFrom: null } }
+                : {}),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
@@ -3567,12 +3612,26 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             ) {
               return state;
             }
-            const { modelSelectionExplicit: _explicit, ...retained } = draft;
-            const next = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
+            const next = withoutModelPick(draft);
             const draftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(next)) delete draftsByThreadKey[threadKey];
             else draftsByThreadKey[threadKey] = next;
             return { draftsByThreadKey };
+          });
+        },
+        markAccountPickSent: (threadRef, instanceId, sentFrom) => {
+          const threadKey = scopedThreadKey(threadRef);
+          set((state) => {
+            const draft = state.draftsByThreadKey[threadKey];
+            if (draft?.accountPick?.sentFrom !== null || draft.activeProvider !== instanceId) {
+              return state;
+            }
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: { ...draft, accountPick: { sentFrom } },
+              },
+            };
           });
         },
         setProviderModelOptions: (threadRef, provider, nextProviderOptions, options) => {
@@ -4811,6 +4870,44 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 
 export const useComposerDraftStore = composerDraftStore;
 
+/** Returns `draft` itself while its pick still waits for the thread. */
+function reconcileDraftModelPick(
+  draft: ComposerThreadDraftState,
+  threadSelection: ModelSelection,
+  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">> | undefined,
+): ComposerThreadDraftState {
+  const pick = draft.activeProvider && draft.modelSelectionByProvider[draft.activeProvider];
+  if (!pick) return draft;
+  if (draftModelPickMatchesThread(pick, threadSelection)) return withoutModelPick(draft);
+  if (!draft.modelSelectionExplicit) return draft;
+  const { accountPick, ...settled } = draft;
+  if (pick.instanceId === threadSelection.instanceId) return accountPick ? settled : draft;
+  if (
+    accountPick &&
+    (accountPick.sentFrom === null || accountPick.sentFrom === threadSelection.instanceId)
+  ) {
+    return draft;
+  }
+  // The server moved the thread to another account, so a pick left on the old one would send the
+  // next message back there. Its model and traits still apply where the driver is the same.
+  const driverOf = (instanceId: ProviderInstanceId) =>
+    providers?.find((provider) => provider.instanceId === instanceId)?.driver;
+  const threadDriver = driverOf(threadSelection.instanceId);
+  if (threadDriver === undefined) return draft;
+  const moved = { ...pick, instanceId: threadSelection.instanceId };
+  if (
+    driverOf(pick.instanceId) !== threadDriver ||
+    draftModelPickMatchesThread(moved, threadSelection)
+  ) {
+    return withoutModelPick(draft);
+  }
+  return {
+    ...settled,
+    activeProvider: moved.instanceId,
+    modelSelectionByProvider: { [moved.instanceId]: moved },
+  };
+}
+
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
@@ -4819,6 +4916,9 @@ export function subscribeComposerDraftModelReconciliation(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, unknown>>;
   readonly pendingThreadIdsAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
+  readonly providersByEnvironmentAtom: Atom.Atom<
+    ReadonlyMap<EnvironmentId, ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">>>
+  >;
 }): () => void {
   const draftsAtom = Atom.make(composerDraftStore.getState());
   const unsubscribeDrafts = composerDraftStore.subscribe((state) =>
@@ -4831,15 +4931,22 @@ export function subscribeComposerDraftModelReconciliation(input: {
   const matchesAtom = Atom.make((get) => {
     const state = get(draftsAtom);
     const threadKeys = get(threadKeysAtom);
-    const matches: Array<readonly [string, ComposerThreadDraftState]> = [];
+    const providers = get(input.providersByEnvironmentAtom);
+    const matches: Array<readonly [string, ComposerThreadDraftState, ComposerThreadDraftState]> =
+      [];
     for (const [key, draft] of Object.entries(state.draftsByThreadKey)) {
       // Local drafts can materialize a shell before their first turn is submitted.
       if (state.draftThreadsByThreadKey[key] || draft.activeProvider === null) continue;
       const ref = parseScopedThreadKey(key);
-      const pick = draft.modelSelectionByProvider[draft.activeProvider];
-      if (!ref || !pick || !threadKeys.has(key)) continue;
+      if (!ref || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(pick, thread.modelSelection)) continue;
+      if (!thread) continue;
+      const reconciled = reconcileDraftModelPick(
+        draft,
+        thread.modelSelection,
+        providers.get(ref.environmentId),
+      );
+      if (reconciled === draft) continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
       // Status and selection must come from the same emission; derived atoms can update apart.
@@ -4850,9 +4957,9 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickMatchesThread(pick, authoritativeThread.modelSelection)
+        Equal.equals(thread.modelSelection, authoritativeThread.modelSelection)
       ) {
-        matches.push([key, draft]);
+        matches.push([key, draft, reconciled]);
       }
     }
     return matches;
@@ -4863,10 +4970,8 @@ export function subscribeComposerDraftModelReconciliation(input: {
       if (matches.length === 0) return;
       composerDraftStore.setState((state) => {
         const drafts = { ...state.draftsByThreadKey };
-        for (const [key, matchedDraft] of matches) {
+        for (const [key, matchedDraft, draft] of matches) {
           if (drafts[key] !== matchedDraft) continue;
-          const { modelSelectionExplicit: _explicit, ...retained } = matchedDraft;
-          const draft = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
           if (shouldRemoveDraft(draft)) delete drafts[key];
           else drafts[key] = draft;
         }
