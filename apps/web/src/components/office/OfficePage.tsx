@@ -31,6 +31,7 @@ import {
 } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { officeTint } from "../sidebar/OfficeAvatar";
+import { PokedexLensGlass, PokedexLights } from "../sidebar/PokedexCasing";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -108,11 +109,18 @@ const roomElementId = (id: OfficeDepartmentId) => `office-room-${id}`;
 /** The screen on Ash's wall: every department at a glance, and the way to its room. */
 function StatusBoard(props: { readonly rooms: ReadonlyArray<OfficeRoom<EnvironmentThreadShell>> }) {
   const gt = useGT();
+  const everyone = officeHeadcount(
+    props.rooms.flatMap(({ directors, workers }) => [...directors, ...workers]),
+  );
   return (
-    <div className="rounded-lg border-4 border-office-case bg-office-glass p-1.5 font-mono text-office-phosphor text-xs">
+    <div className="rounded-xl border-pokedex-shade border-b-4 bg-pokedex-shell p-2.5">
+      <div className="flex items-center gap-2.5 pb-2">
+        <PokedexLensGlass />
+        <PokedexLights needsYou={everyone.needsYou > 0} working={everyone.working > 0} />
+      </div>
       <ul
         aria-label={gt`Departments`}
-        className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-3"
+        className="rounded-md border-2 border-pokedex-shade bg-office-glass p-1.5 font-mono text-office-phosphor text-xs grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-3"
       >
         {props.rooms.map(({ department, directors, workers }) => {
           const { people, working, needsYou } = officeHeadcount([...directors, ...workers]);

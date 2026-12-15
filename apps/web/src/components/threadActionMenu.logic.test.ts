@@ -107,6 +107,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "rename",
       "regenerate-title",
       "organize",
+      "office-seat",
       "group",
       "move-workspace",
       "continue-elsewhere",
