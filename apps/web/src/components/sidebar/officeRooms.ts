@@ -116,6 +116,67 @@ export function officeAgentKeys<
   return agentKeys;
 }
 
+const seatedClones = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
+
+/**
+ * Lists every agent with its own director: one whose chain of parents reaches no director or
+ * trainer, such as after its parent was archived, hangs from the director of its department.
+ */
+export function seatOfficeThreads(
+  threads: readonly EnvironmentThreadShell[],
+  seatOf: (thread: EnvironmentThreadShell) => {
+    readonly kind: OfficeIdentity["kind"] | undefined;
+    readonly departmentId: string | null;
+  },
+): readonly EnvironmentThreadShell[] {
+  const present = new Map(
+    threads
+      .filter((thread) => thread.archivedAt === null)
+      .map(
+        (thread) =>
+          [
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+            { thread, ...seatOf(thread) },
+          ] as const,
+      ),
+  );
+  const deskOf = (thread: EnvironmentThreadShell, departmentId: string) =>
+    `${thread.environmentId} ${departmentId}`;
+  const directorIds = new Map(
+    [...present.values()].flatMap(({ thread, kind, departmentId }) =>
+      kind === "director" && departmentId !== null
+        ? [[deskOf(thread, departmentId), thread.id] as const]
+        : [],
+    ),
+  );
+  if (directorIds.size === 0) return threads;
+  const answersToSomeone = (thread: EnvironmentThreadShell) => {
+    const seen = new Set<string>();
+    let above = nestedParentKey(thread);
+    while (above !== null && !seen.has(above)) {
+      seen.add(above);
+      const superior = present.get(above);
+      if (superior === undefined) return false;
+      if (superior.kind === "director" || superior.kind === "trainer") return true;
+      above = nestedParentKey(superior.thread);
+    }
+    return false;
+  };
+  const moved = new Map<EnvironmentThreadShell, EnvironmentThreadShell>();
+  for (const { thread, kind, departmentId } of present.values()) {
+    if (kind !== "agent" || departmentId === null) continue;
+    const directorId = directorIds.get(deskOf(thread, departmentId));
+    if (directorId === undefined || answersToSomeone(thread)) continue;
+    let clone = seatedClones.get(thread);
+    if (clone?.nestedUnderThreadId !== directorId) {
+      clone = { ...thread, nestedUnderThreadId: directorId };
+      seatedClones.set(thread, clone);
+    }
+    moved.set(thread, clone);
+  }
+  return moved.size === 0 ? threads : threads.map((thread) => moved.get(thread) ?? thread);
+}
+
 /** Takes the leads and every thread under them out of a list, at any depth. */
 export function splitOfficeThreads(
   threads: readonly EnvironmentThreadShell[],
