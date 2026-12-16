@@ -967,12 +967,18 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
   // from doing the work. MCP tools run outside it, and delegating needs only those.
   const coordinates =
     runtimePolicy.office?.role === "lead" || runtimePolicy.office?.role === "director";
-  const baseSandboxPolicy =
+  const requestedSandbox =
     runtimePolicy.sandboxPolicy !== undefined
       ? yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy)
       : coordinates
         ? ({ type: "readOnly", networkAccess: true } as const)
         : runtimeModeDefaults.sandboxPolicy;
+  // An explicit workspace or full-access override must not bypass the director's seat.
+  // Keep a stricter read-only policy intact, including its network restrictions.
+  const baseSandboxPolicy =
+    runtimePolicy.office?.role === "director" && requestedSandbox?.type !== "readOnly"
+      ? ({ type: "readOnly" } as const)
+      : requestedSandbox;
   const extraRoots = runtimePolicy.workspace?.extraRoots ?? [];
   const sandboxPolicy =
     baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
@@ -9724,8 +9730,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),
                 }),
-                ...(threadInput.restartContinuationRunId === undefined ||
-                threadInput.runtimePolicy === undefined
+                ...(threadInput.runtimePolicy === undefined ||
+                (threadInput.restartContinuationRunId === undefined &&
+                  threadInput.runtimePolicy.office?.role !== "director")
                   ? {}
                   : yield* codexLoadPermissions(threadInput.runtimePolicy)),
               });

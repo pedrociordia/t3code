@@ -582,6 +582,24 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("keeps a director able to read and coordinate on first and resumed turns", () => {
+    for (const resume of [false, true])
+      for (const role of ["director", "worker"] as const) {
+        const options = ClaudeAdapter.makeClaudeQueryOptions({
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          nativeThreadId: "native-" + role,
+          resume,
+          cwd: "/workspace",
+          office: { role, instructions: "Seat " + role },
+        });
+        assert.include((options.systemPrompt as { append: string }).append, "Seat " + role);
+        const withheld = options.disallowedTools ?? [];
+        for (const tool of ["Write", "Agent", "Workflow", "Edit"])
+          assert.equal(withheld.includes(tool), role === "director");
+        for (const tool of ["Read", "Grep", "SendMessage"]) assert.notInclude(withheld, tool);
+      }
+  });
+
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapter.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
