@@ -861,6 +861,24 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   return limits.windows.length === 0 ? "No limits reported." : null;
 }
 
+/** The most used live window that meters this model. */
+export function fullestUsageWindow(
+  limits: ServerProviderUsageLimits | undefined,
+  model: string,
+  nowMs: number,
+): ServerProviderUsageWindow | undefined {
+  let fullest: ServerProviderUsageWindow | undefined;
+  for (const window of limits?.windows ?? []) {
+    if (window.modelIds !== undefined && !window.modelIds.includes(model)) continue;
+    if (window.providerIds !== undefined && !window.providerIds.includes(model.split("/")[0] ?? ""))
+      continue;
+    const resetMs = resetMillis(window);
+    if (resetMs !== null && resetMs <= nowMs) continue;
+    if (fullest === undefined || window.usedPercent > fullest.usedPercent) fullest = window;
+  }
+  return fullest;
+}
+
 export function remainingPercent(window: ServerProviderUsageWindow): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
 }

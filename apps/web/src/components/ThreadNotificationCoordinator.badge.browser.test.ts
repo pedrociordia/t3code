@@ -67,6 +67,17 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      settingsValueAtom: (() => settingsAtom) as never,
+      providersValueAtom: (() => providersAtom) as never,
+    },
+  };
+});
 vi.mock(import("../state/projects"), async (original) => {
   const actual = await original();
   return {
@@ -107,6 +118,31 @@ const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
+const settingsAtom = Atom.make({
+  accountRotation: {
+    enabled: true,
+    thresholdPercent: 90,
+    instanceIds: ["claude_one", "claude_two"],
+  },
+});
+const account = (instanceId: string, usedPercent: number) => ({
+  instanceId,
+  driver: "claudeAgent",
+  displayName: instanceId === "claude_one" ? "First" : "Second",
+  usageLimits: {
+    checkedAt: "2026-09-13T07:00:00.000Z",
+    windows: [
+      {
+        id: "seven_day",
+        kind: "weekly",
+        label: "Weekly",
+        usedPercent,
+        resetsAt: "2999-01-01T00:00:00.000Z",
+      },
+    ],
+  },
+});
+const providersAtom = Atom.make([account("claude_one", 92), account("claude_two", 10)]);
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
     id,
@@ -514,4 +550,27 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+});
+
+it("says once that a full account handed its threads to the next one", async () => {
+  await using app = setup();
+  const on = (...instanceIds: string[]) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: instanceIds.map((instanceId, index) => ({
+        ...toV2ThreadShell({ ...thread, id: `thread-${index}` }),
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: "claude-opus-5-5" },
+      })),
+    }),
+  });
+  state.shells.set("one", on("claude_one", "claude_one", "claude_two"));
+  app.start();
+  // The last thread leaves an account with room, so someone picked that by hand.
+  state.shells.set("one", on("claude_one", "claude_one", "claude_one"));
+  state.shells.set("one", on("claude_two", "claude_one", "claude_one"));
+  state.shells.set("one", on("claude_two", "claude_two", "claude_one"));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]!.title).toBe("Switched to Second");
+  expect(TestNotification.sent[0]!.options.body).toBe("First has used 92% of its limit.");
 });

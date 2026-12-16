@@ -8117,6 +8117,9 @@
   "3cfff9baf0809826": "Demande d’invité",
   "fdfb7966ab932a7c": "Réponse requise",
   "c14ef1651db95d7f": "Ouvrir le fil",
+  "775097730b0ec09d": ["Passage à ", ["account"]],
+  "efae532b21609586": [["account"], " a atteint sa limite d’utilisation."],
+  "284273fcfaf53bb4": [["account"], " a utilisé ", ["percent"], " % de sa limite."],
   "70bdebaa3d291d3b": "Fil indisponible",
   "f3de0e2fedbaace6": "Impossible de charger ce fil",
   "a351ebbdcf1a3f7a": "Ce fil se trouve dans un environnement auquel cette app n’est pas connectée.",
@@ -21505,6 +21508,7 @@
     ["waiting"],
     " en attente de vous"
   ],
+  "8ada7cc9b9a57c3b": "Utilisation hebdomadaire par compte",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "0cd489026943cd59": "Accueil de PolarDex",
