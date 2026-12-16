@@ -21493,6 +21493,8 @@
     ["usage"],
     " mientras esta máquina está sobrecargada. Detenerlo ayuda al resto."
   ],
+  "a694b7c9f958fbc7": "Mostrar hilos anidados, algunos están trabajando",
+  "6ac71bc2dd0ec141": "Mostrar hilos anidados, algunos te esperan",
   "1e873c0ae926ec7a": [
     [
       "count",

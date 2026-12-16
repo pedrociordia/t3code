@@ -21577,6 +21577,8 @@
     ["usage"],
     ", während dieser Rechner überlastet ist. Ihn zu stoppen hilft den übrigen."
   ],
+  "a694b7c9f958fbc7": "Verschachtelte Threads anzeigen, einige arbeiten",
+  "6ac71bc2dd0ec141": "Verschachtelte Threads anzeigen, einige warten auf dich",
   "1e873c0ae926ec7a": [
     [
       "count",

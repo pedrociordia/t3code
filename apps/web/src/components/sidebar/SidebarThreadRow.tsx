@@ -13,7 +13,7 @@ import {
   useOfficeDepartments,
 } from "../../lib/office";
 import { officeAtRest } from "../office/officePage.logic";
-import type { OfficeRoomEdge } from "./officeRooms";
+import type { OfficeRoomEdge, OfficeTeamStanding } from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -778,8 +778,10 @@ type SidebarThreadRowProps = {
   /** The office room the row draws in: its department's color, and where the row sits in it. */
   roomTint?: ProjectIconColor | undefined;
   roomEdge?: OfficeRoomEdge | undefined;
-  /** The room starts with its director, who names the department. */
-  roomLed?: boolean | undefined;
+  /** The director whose row starts the room and names the department. */
+  roomDirectorKey?: string | null | undefined;
+  /** What this director's team is up to. */
+  teamStanding?: OfficeTeamStanding | undefined;
   onToggleNest?: ((threadKey: string) => void) | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
@@ -973,7 +975,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const office = officeIdentityOfThread(thread, officeDepartments);
   // Away from the director, nothing else on screen says which department an agent works for.
   const agentDepartment =
-    office?.kind === "agent" && !props.roomLed
+    office?.kind === "agent" && !props.roomDirectorKey
       ? officeDepartmentOfThread(thread, officeDepartments)
       : null;
   // The portrait stands in for the emoji a director's title starts with.
@@ -1045,7 +1047,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           isActive: props.isActive,
           isSelected,
         })
-      : !props.isActive && !isSelected && officeAtRest(thread);
+      : !props.isActive && !isSelected && props.teamStanding === undefined && officeAtRest(thread);
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1361,6 +1363,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         threadKey={threadKey}
         count={props.nestedCount}
         collapsed={props.nestCollapsed === true}
+        standing={props.teamStanding}
         onToggle={props.onToggleNest}
       />
     ) : null;
@@ -2103,6 +2106,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     return (
       <li
         data-thread-item={threadKey}
+        data-office-director={props.roomDirectorKey ?? undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(

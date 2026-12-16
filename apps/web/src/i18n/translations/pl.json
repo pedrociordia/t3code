@@ -23104,6 +23104,8 @@
     ["usage"],
     ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
   ],
+  "a694b7c9f958fbc7": "Pokaż zagnieżdżone wątki, niektóre pracują",
+  "6ac71bc2dd0ec141": "Pokaż zagnieżdżone wątki, niektóre czekają na ciebie",
   "1e873c0ae926ec7a": [
     [
       "count",

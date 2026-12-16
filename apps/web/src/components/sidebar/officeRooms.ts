@@ -4,6 +4,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 
+import { officeStanding } from "../office/officePage.logic";
 import { officeTint } from "./OfficeAvatar";
 
 export type OfficeRoomEdge = "only" | "first" | "middle" | "last";
@@ -12,8 +13,8 @@ export interface OfficeRoomRow {
   readonly edge: OfficeRoomEdge;
   /** Levels below the director, whose row starts the room. */
   readonly depth: number;
-  /** A director's row starts the room, so its members need not name the department. */
-  readonly led: boolean;
+  /** The director whose row starts the room. Then its members need not name the department. */
+  readonly directorKey: string | null;
 }
 
 /**
@@ -67,7 +68,8 @@ export function officeRoomRows(
         const first = index === 0;
         const last = index === members.length - 1;
         const edge = first ? (last ? "only" : "first") : last ? "last" : "middle";
-        return [key, { tint, edge, depth: rowDepth - depth, led }] as const;
+        const directorKey = led ? members[0]!.key : null;
+        return [key, { tint, edge, depth: rowDepth - depth, directorKey }] as const;
       }),
     ),
   );
@@ -114,6 +116,41 @@ export function officeAgentKeys<
     if (above !== null && leadKeys.has(above)) agentKeys.add(key);
   }
   return agentKeys;
+}
+
+export type OfficeTeamStanding = "working" | "stopped";
+
+/** What goes on under each director with someone busy: a closed department still shows it. */
+export function officeTeamStandings(
+  threads: readonly EnvironmentThreadShell[],
+  directorKeys: ReadonlySet<string>,
+): ReadonlyMap<string, OfficeTeamStanding> {
+  const standings = new Map<string, OfficeTeamStanding>();
+  if (directorKeys.size === 0) return standings;
+  const parentKeys = new Map(
+    threads.map(
+      (thread) =>
+        [
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+          nestedParentKey(thread),
+        ] as const,
+    ),
+  );
+  for (const thread of threads) {
+    if (thread.archivedAt !== null || nestedParentKey(thread) === null) continue;
+    const { working, stopped } = officeStanding(thread);
+    if (!working && !stopped) continue;
+    const seen = new Set<string>();
+    let above = nestedParentKey(thread);
+    while (above !== null && !seen.has(above) && !directorKeys.has(above)) {
+      seen.add(above);
+      above = parentKeys.get(above) ?? null;
+    }
+    if (above === null || !directorKeys.has(above)) continue;
+    if (stopped) standings.set(above, "stopped");
+    else if (!standings.has(above)) standings.set(above, "working");
+  }
+  return standings;
 }
 
 const seatedClones = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();

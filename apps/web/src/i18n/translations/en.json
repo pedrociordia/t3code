@@ -21229,6 +21229,8 @@
     ["usage"],
     " while this machine is overloaded. Stopping it helps the rest."
   ],
+  "a694b7c9f958fbc7": "Show nested threads, some are working",
+  "6ac71bc2dd0ec141": "Show nested threads, some are waiting for you",
   "1e873c0ae926ec7a": [
     [
       "count",

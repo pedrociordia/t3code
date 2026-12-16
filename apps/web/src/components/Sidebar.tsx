@@ -265,12 +265,13 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
-import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
+import { sidebarNestRows, useSidebarFolds } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
 import { officeRank } from "./office/officePage.logic";
 import {
   officeAgentKeys,
   officeRoomRows,
+  officeTeamStandings,
   seatOfficeThreads,
   splitOfficeThreads,
 } from "./sidebar/officeRooms";
@@ -1434,7 +1435,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  const { collapsedKeys: collapsedNestKeys, toggleNest } = useCollapsedNests();
+  const officeIdentity = (
+    thread: Pick<EnvironmentThreadShell, "environmentId" | "title" | "office">,
+  ) => officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId));
+  const officeDirectorKeys = new Set(
+    threads
+      .filter((thread) => thread.archivedAt === null && officeIdentity(thread)?.kind === "director")
+      .map(threadShellKey),
+  );
+  const teamStandings = officeTeamStandings(threads, officeDirectorKeys);
+  const {
+    collapsedKeys: collapsedNestKeys,
+    toggleNest,
+    openDepartment,
+  } = useSidebarFolds(officeDirectorKeys);
   const {
     officeThreads,
     pinnedThreads,
@@ -1508,9 +1522,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreads,
     loadedThreads: threads,
   });
-  const officeIdentity = (
-    thread: Pick<EnvironmentThreadShell, "environmentId" | "title" | "office">,
-  ) => officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId));
   const officeCustomers = officeCustomersByDirector(
     threads,
     officeIdentity,
@@ -1857,9 +1868,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
+    openDepartment(threadKey);
     navigateToThread(threadRef);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
+  const activateThread = useStableCallback((threadRef: ScopedThreadRef) => {
+    openDepartment(scopedThreadKey(threadRef));
+    navigateToThread(threadRef);
+  });
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -4050,7 +4066,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           nestDepth={room ? Math.max(0, room.depth - 1) : nest?.depth}
                           roomTint={room?.tint}
                           roomEdge={room?.edge}
-                          roomLed={room?.led}
+                          roomDirectorKey={officeRooms.get(threadKey)?.directorKey}
+                          teamStanding={teamStandings.get(threadKey)}
                           nestedCount={nest?.descendantCount}
                           nestCollapsed={nest?.collapsed}
                           onToggleNest={toggleNest}
@@ -4136,7 +4153,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           officeCustomers={officeCustomers.get(threadKey)}
                           onThreadClick={handleThreadClickStable}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={activateThread}
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}

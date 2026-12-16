@@ -21615,6 +21615,8 @@
     ["usage"],
     " alors que cette machine est surchargée. L’arrêter aide les autres."
   ],
+  "a694b7c9f958fbc7": "Afficher les fils imbriqués, certains travaillent",
+  "6ac71bc2dd0ec141": "Afficher les fils imbriqués, certains vous attendent",
   "1e873c0ae926ec7a": [
     [
       "count",

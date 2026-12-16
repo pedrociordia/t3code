@@ -21519,6 +21519,8 @@
     ["usage"],
     " enquanto esta máquina está sobrecarregada. Pará-lo ajuda os demais."
   ],
+  "a694b7c9f958fbc7": "Mostrar threads aninhadas, algumas estão trabalhando",
+  "6ac71bc2dd0ec141": "Mostrar threads aninhadas, algumas esperam por você",
   "1e873c0ae926ec7a": [
     [
       "count",
