@@ -101,6 +101,8 @@ export interface AccountRotationShape {
     readonly projectId: ProjectId;
     readonly limited?: ReadonlySet<ProviderInstanceId>;
   }) => Effect.Effect<ModelSelection>;
+  /** Reads an account's usage again; a failed read leaves its last bars. */
+  readonly refreshUsage: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
 }
 
 export class AccountRotation extends Context.Service<AccountRotation, AccountRotationShape>()(
@@ -151,6 +153,17 @@ export const layer = Layer.effect(
           ...(limited === undefined ? {} : { limited }),
         });
         return target === undefined ? selection : { ...selection, instanceId: target };
+      }),
+      refreshUsage: Effect.fn("AccountRotation.refreshUsage")(function* (instanceId) {
+        const instance = yield* instances.getInstance(instanceId);
+        yield* (instance?.snapshot.refreshUsage?.() ?? Effect.void).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.account-rotation.refresh-failed", {
+              instanceId,
+              cause,
+            }),
+          ),
+        );
       }),
     });
   }),

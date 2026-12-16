@@ -7,6 +7,7 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AccountRotation from "./AccountRotation.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -48,6 +49,52 @@ const rotateLimitedRuns = Effect.gen(function* () {
         ),
       ),
     ),
+  );
+});
+
+const USAGE_REFRESH_INTERVAL_MS = 60_000;
+
+/** Moves running turns off an account once it reaches the rotation threshold. */
+const makeThresholdSweep = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const rotation = yield* AccountRotation.AccountRotation;
+  let refreshedAtMs = 0;
+  return Effect.fn("UsageLimitRecoveryWorker.thresholdSweep", { attributes: routineSpan })(
+    function* () {
+      const { accountRotation } = yield* settings.getSettings;
+      if (!accountRotation.enabled) return;
+      const runs = (yield* projections.listRunningRuns()).filter((run) =>
+        accountRotation.instanceIds.includes(run.modelSelection.instanceId),
+      );
+      if (runs.length === 0) return;
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      // Spend outside this server moves every listed account, so a next account is read too.
+      if (nowMs - refreshedAtMs >= USAGE_REFRESH_INTERVAL_MS) {
+        refreshedAtMs = nowMs;
+        yield* Effect.forEach(accountRotation.instanceIds, rotation.refreshUsage, {
+          discard: true,
+        });
+      }
+      for (const run of runs) {
+        const selection = yield* rotation.selectionForTurn({
+          selection: run.modelSelection,
+          projectId: run.projectId,
+        });
+        if (selection.instanceId === run.modelSelection.instanceId) continue;
+        yield* orchestrator
+          .continueOnNextAccount({ threadId: run.threadId, runId: run.runId, atThreshold: true })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("orchestration-v2.account-rotation.continue-failed", {
+                threadId: run.threadId,
+                cause,
+              }),
+            ),
+          );
+      }
+    },
   );
 });
 
@@ -116,5 +163,7 @@ export const layer = Layer.effectDiscard(
     yield* rotateLimitedRuns;
     const scheduler = yield* Scheduler.Scheduler;
     yield* scheduler.register("usage-limit-recovery", sweep());
+    const thresholdSweep = yield* makeThresholdSweep;
+    yield* scheduler.register("account-rotation-threshold", thresholdSweep());
   }),
 );

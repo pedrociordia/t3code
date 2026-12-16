@@ -527,10 +527,14 @@ export interface OrchestratorV2Shape {
     readonly threadId: ThreadId;
     readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
   }) => Effect.Effect<void, OrchestratorV2Error>;
-  /** Moves a run its account's usage limit failed or keeps waiting to the next rotation account. */
+  /**
+   * Moves a run its account's usage limit failed or keeps waiting to the next rotation account.
+   * With `atThreshold`, moves one still running on an account past the rotation threshold.
+   */
   readonly continueOnNextAccount: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
+    readonly atThreshold?: boolean;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -9592,13 +9596,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return;
     }
-    // Another account picked with this message is the user's choice for the turn.
-    if (
-      command.modelSelection === undefined ||
-      command.modelSelection.instanceId === projection.thread.modelSelection.instanceId
-    ) {
-      modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
-    }
+    // The threshold is a ceiling, so it also moves a turn off an account picked with this message.
+    modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
     const pendingForkTransfer = supersedesForkTransfer
@@ -20093,7 +20092,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 input.threadId,
                 ["runs", "turnItems", "runtimeRequests", "providerSessions", "providerThreads"],
                 {
-                  turnItemTypes: ["error"],
+                  ...(input.atThreshold === true
+                    ? {
+                        turnItemTypes: [
+                          "command_execution",
+                          "file_change",
+                          "dynamic_tool",
+                          "subagent",
+                        ],
+                        turnItemStatuses: ["pending", "running", "waiting"],
+                      }
+                    : { turnItemTypes: ["error"] }),
                   turnItemRunIds: [input.runId],
                   runtimeRequestStatuses: ["pending"],
                 },
@@ -20112,8 +20121,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runtimeRequests.length > 0
           )
             return;
-          const waiting = run.status === "running" && turnItems.some(isUsageLimitWait);
-          if (!waiting && latestRootProviderFailure(run, turnItems)?.class !== "usage_limit")
+          const running = run.status === "running";
+          // A running tool costs no usage, so its result lands before the turn moves.
+          if (input.atThreshold === true && (!running || turnItems.length > 0)) return;
+          const restarts =
+            input.atThreshold === true || (running && turnItems.some(isUsageLimitWait));
+          if (!restarts && latestRootProviderFailure(run, turnItems)?.class !== "usage_limit")
             return;
           // A continuation's message names the run it took over, so the chain lists every account
           // that refused this turn.
@@ -20127,6 +20140,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ) {
             limited.add(refused.providerInstanceId);
           }
+          // This account has refused nothing yet: its bars decide whether the turn moves.
+          if (input.atThreshold === true) limited.delete(run.providerInstanceId);
           const messageId = accountSwitchMessageId(run.id);
           const createdBy = "agent" as const;
           const creationSource = "server" as const;
@@ -20154,7 +20169,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             attachments: [],
             createdBy,
             creationSource,
-            ...(waiting
+            ...(restarts
               ? { dispatchMode: { type: "restart_active", targetRunId: run.id } }
               : {
                   dispatchMode: { type: "start_immediately" },

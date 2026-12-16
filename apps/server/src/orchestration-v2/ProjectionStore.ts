@@ -16,6 +16,7 @@ import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
+  ModelSelection,
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -897,6 +898,16 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  /** Turns running now, with what decides the account they should run on. */
+  readonly listRunningRuns: () => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly runId: RunId;
+      readonly modelSelection: ModelSelection;
+    }>,
+    ProjectionStoreV2Error
+  >;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -6758,6 +6769,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         INDEXED BY orchestration_v2_projection_runs_recovery_idx
       WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
     `;
+
+    const listRunningRuns = Effect.fn("ProjectionStore.listRunningRuns")(
+      function* () {
+        const rows = yield* sql<{
+          readonly project_id: string;
+          readonly payload_json: string;
+        }>`
+          SELECT t.project_id, r.payload_json
+          FROM (${recoveryRuns}) AS r
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+          WHERE r.status = 'running'
+        `;
+        return yield* Effect.forEach(rows, (row) =>
+          Effect.map(decodeRunPayload(row.payload_json), (run) => ({
+            threadId: run.threadId,
+            projectId: ProjectId.make(row.project_id),
+            runId: run.id,
+            modelSelection: run.modelSelection,
+          })),
+        );
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
 
     // An OR here parses every idle thread's payload. Collect rowids from the two
     // indexes so SQLite reads each matching provider thread once, in table order.
@@ -13206,6 +13240,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      listRunningRuns: readOnReader(listRunningRuns),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),
