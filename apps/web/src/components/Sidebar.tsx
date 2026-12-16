@@ -273,6 +273,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
+import { officeRank } from "./office/officePage.logic";
 import { officeAgentKeys, officeRoomRows, splitOfficeThreads } from "./sidebar/officeRooms";
 import {
   officeDepartmentOfThread,
@@ -857,7 +858,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // The office keeps its own order, so its rows have no place to drag to.
   for (const thread of office.officeThreads) draggableThreadKeys.delete(threadShellKey(thread));
   return {
-    officeThreads: office.officeThreads,
+    officeThreads: nestThreadList(office.officeThreads, { rankOf: officeRank }).map(
+      ({ thread }) => thread,
+    ),
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? office.otherThreads

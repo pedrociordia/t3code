@@ -39,6 +39,29 @@ describe("nestThreadList", () => {
     expect(rows.find((row) => row.thread.id === "ash")?.descendantCount).toBe(3);
   });
 
+  it("lists siblings by the lowest rank in their tree, then by creation", () => {
+    const rank: Record<string, number> = { "busy-kid": 0, waiting: 1 };
+    const rows = nestThreadList(
+      [
+        thread("ash", null, 0),
+        thread("idle", "ash", 1),
+        thread("waiting", "ash", 2),
+        thread("director", "ash", 3),
+        thread("idle-kid", "director", 4),
+        thread("busy-kid", "director", 5),
+      ],
+      { rankOf: ({ id }) => rank[id] ?? 2 },
+    );
+    expect(outline(rows)).toEqual([
+      "ash",
+      "-director",
+      "--busy-kid",
+      "--idle-kid",
+      "-waiting",
+      "-idle",
+    ]);
+  });
+
   it("hides the rows under a closed thread but keeps the open thread visible", () => {
     const rows = nestThreadList(
       [thread("ash", null, 0), thread("director", "ash", 1), thread("kid", "director", 2)],

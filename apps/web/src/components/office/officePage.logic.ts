@@ -59,6 +59,18 @@ export function officeStanding(thread: EnvironmentThreadShell) {
   return { working: false, stopped, needsYou: stopped || asks.length > 0, asks };
 }
 
+/** Whoever works lists first, then whoever is stuck halfway, then everyone at rest. */
+export function officeRank(thread: EnvironmentThreadShell): number {
+  const { working, stopped } = officeStanding(thread);
+  return working ? 0 : stopped ? 1 : 2;
+}
+
+/**
+ * At rest an agent steps back behind whoever works. A question left in its last report does not
+ * keep it up: most reports carry one.
+ */
+export const officeAtRest = (thread: EnvironmentThreadShell) => officeRank(thread) === 2;
+
 /** How many of these threads work right now, and how many wait on the user. */
 export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) {
   const standings = threads.map(officeStanding);

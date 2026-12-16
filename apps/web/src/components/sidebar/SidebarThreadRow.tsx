@@ -12,6 +12,7 @@ import {
   officeIdentityOfThread,
   useOfficeDepartments,
 } from "../../lib/office";
+import { officeAtRest } from "../office/officePage.logic";
 import type { OfficeRoomEdge } from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
@@ -1035,13 +1036,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  const shouldRecede =
+    office === null
+      ? shouldRecedeThreadListRow({
+          status,
+          isUnread,
+          isWoke,
+          isActive: props.isActive,
+          isSelected,
+        })
+      : !props.isActive && !isSelected && officeAtRest(thread);
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -2151,7 +2155,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <span
               className={cn("flex w-10 shrink-0 items-center justify-center", !isAgent && "h-10")}
             >
-              <OfficeAvatar identity={office} size={OFFICE_AVATAR_SIZES[office.kind]} />
+              <OfficeAvatar
+                identity={office}
+                size={OFFICE_AVATAR_SIZES[office.kind]}
+                className={cn(
+                  shouldRecede &&
+                    "opacity-55 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                )}
+              />
             </span>
             <div className="min-w-0 flex-1">
               <div className={cn("flex min-w-0 items-center gap-1.5", isAgent ? "h-4.5" : "h-5")}>
@@ -2160,8 +2171,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : (
                   <span
                     className={cn(
-                      "text-sm font-semibold text-sidebar-foreground",
-                      "min-w-0 truncate",
+                      "min-w-0 truncate text-sm",
+                      shouldRecede
+                        ? "font-normal text-secondary-label group-hover/sidebar-row:text-sidebar-foreground"
+                        : "font-semibold text-sidebar-foreground",
                     )}
                   >
                     {name}

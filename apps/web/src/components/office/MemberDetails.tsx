@@ -14,6 +14,8 @@ import { officeStanding, officeThreadRef } from "./officePage.logic";
 
 /** Somebody on the panel, and the line of theirs the user points at. */
 export interface MemberDetailsSubject {
+  /** Where its details open, so they leave the lines around it in reach. */
+  readonly side?: "left" | "right";
   readonly member: DirectorPanelMember;
   readonly quote: string | null;
 }
@@ -65,12 +67,12 @@ export function MemberDetails(props: {
     <ChatMarkdown text={text} cwd={undefined} threadRef={scoped} className="text-sm" />
   );
   return (
-    <div className="flex max-h-[min(28rem,var(--available-height))] flex-col">
-      <header className="flex items-center gap-2.5 border-b p-3">
-        <OfficeAvatar identity={identity} size={36} className="bg-muted" />
+    <div className="flex max-h-[min(85dvh,var(--available-height))] flex-col">
+      <header className="flex items-center gap-3 border-b px-5 py-4">
+        <OfficeAvatar identity={identity} size={48} className="bg-muted" />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold text-sm">{memberName(identity)}</h3>
-          <p className="truncate text-muted-foreground text-xs">{memberWork(identity)}</p>
+          <h3 className="truncate font-semibold text-base">{memberName(identity)}</h3>
+          <p className="truncate text-muted-foreground text-sm">{memberWork(identity)}</p>
         </div>
         <p className="shrink-0 text-right text-xs">
           <span className="block font-medium">
@@ -87,7 +89,7 @@ export function MemberDetails(props: {
           )}
         </p>
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
         {open.length === 0 ? null : (
           <Passage title={gt`Waiting for your decision`}>
             <ul className="list-disc space-y-1 pl-4 text-sm">
@@ -121,7 +123,7 @@ export function MemberDetails(props: {
           </p>
         ) : null}
       </div>
-      <footer className="flex justify-end gap-2 border-t p-2">
+      <footer className="flex justify-end gap-2 border-t px-5 py-3">
         {props.here ? null : (
           <Button
             size="sm"

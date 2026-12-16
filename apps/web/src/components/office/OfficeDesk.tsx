@@ -12,7 +12,7 @@ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { OfficeFigure } from "../sidebar/OfficeAvatar";
 import { resolveSidebarThreadStatus, ThreadTopStatusLabel } from "../sidebar/SidebarThreadRow";
 import { OfficeScreenGlyph, type OfficeScreen } from "./OfficeScreenGlyph";
-import { officeScreenOf, officeStanding, officeThreadRef } from "./officePage.logic";
+import { officeAtRest, officeScreenOf, officeStanding, officeThreadRef } from "./officePage.logic";
 
 export type OfficeDeskRank = "boss" | "agent";
 
@@ -89,6 +89,7 @@ export function OfficeDesk(props: {
           className: "text-warning-foreground",
         }
       : row.topStatus;
+  const atRest = officeAtRest(thread);
   const agent = identity.kind === "agent";
   const name =
     agent && identity.number !== null ? `${identity.name} ${identity.number}` : identity.name;
@@ -101,11 +102,20 @@ export function OfficeDesk(props: {
       className={deskClassName}
     >
       <DeskScene rank={agent ? "agent" : "boss"} screen={officeScreenOf(topStatus?.icon)}>
-        <OfficeFigure identity={identity} />
+        <span
+          className={cn(
+            "block",
+            atRest && "opacity-55 grayscale group-hover:opacity-100 group-hover:grayscale-0",
+          )}
+        >
+          <OfficeFigure identity={identity} />
+        </span>
       </DeskScene>
       {floor}
       <span className="mt-2 flex max-w-full items-baseline gap-1.5">
-        <span className="truncate font-semibold text-sm">{name}</span>
+        <span className={cn("truncate font-semibold text-sm", atRest && "text-secondary-label")}>
+          {name}
+        </span>
         {identity.kind === "trainer" ? null : (
           <span className="shrink-0 font-mono text-muted-foreground text-xs">
             {gt({ context: "Pokédex number of a species" })`No. ${{

@@ -4,7 +4,7 @@ import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, InfoIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { createContext, type ReactNode, use, useState } from "react";
+import { createContext, type CSSProperties, type ReactNode, use, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
@@ -24,7 +24,7 @@ import {
 } from "./directorPanel.logic";
 import { MemberDetails, type MemberDetailsSubject } from "./MemberDetails";
 import { memberName, memberWork } from "./officeMember";
-import { officeThreadRef } from "./officePage.logic";
+import { officeAtRest, officeThreadRef } from "./officePage.logic";
 
 const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
@@ -36,6 +36,7 @@ const rowClassName = "flex w-full min-w-0 gap-2.5 rounded-sm px-2 py-2 text-left
 const pressableClassName =
   "cursor-pointer hover:bg-office-phosphor/12 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-office-phosphor";
 
+const restingAvatarClassName = "opacity-55 grayscale";
 const DETAILS_DELAY_MS = 350;
 
 interface PanelActions {
@@ -117,10 +118,11 @@ function MemberLine({ row }: { readonly row: DirectorPanelRow }) {
 }
 
 /** One member's line, with what they do or last said. */
-function MemberRow({ row }: { readonly row: DirectorPanelRow }) {
+function MemberRow(props: { readonly row: DirectorPanelRow; readonly side?: "left" | "right" }) {
+  const { row, side = "right" } = props;
   const { text } = row;
   return (
-    <Citable subject={{ member: row, quote: text }}>
+    <Citable subject={{ member: row, quote: text, side }}>
       <OfficeAvatar identity={row.identity} size={28} className="bg-white/12" />
       <span className="min-w-0 flex-1">
         <MemberLine row={row} />
@@ -251,10 +253,17 @@ function Party(props: {
             <Citable
               subject={{ member, quote: null }}
               label={`${name}: ${label}`}
-              className="min-h-11 items-center gap-1.5 px-1.5 py-0 font-mono text-xs"
+              className={cn(
+                "min-h-11 items-center gap-1.5 px-1.5 py-0 font-mono text-xs",
+                officeAtRest(thread) && "text-white/60 hover:text-office-phosphor",
+              )}
             >
               <span className="relative">
-                <OfficeAvatar identity={identity} size={28} className="bg-white/12" />
+                <OfficeAvatar
+                  identity={identity}
+                  size={28}
+                  className={cn("bg-white/12", officeAtRest(thread) && restingAvatarClassName)}
+                />
                 <span
                   aria-hidden
                   className={cn(
@@ -307,6 +316,7 @@ function DepartmentCard(props: DirectorPanelDepartment) {
   const gt = useGT();
   const { department, director, people, asking, doing, done } = props;
   const busy = doing.slice(0, DEPARTMENT_DOING_MAX);
+  const resting = doing.length === 0;
   const counts = [
     { key: "people", value: gt`${{ count: people }} on the team`, className: "opacity-75" },
     ...(doing.length > 0
@@ -329,10 +339,21 @@ function DepartmentCard(props: DirectorPanelDepartment) {
           {department.emoji}
         </span>
       ) : (
-        <OfficeAvatar identity={director.identity} size={36} className="bg-white/12" />
+        <OfficeAvatar
+          identity={director.identity}
+          size={36}
+          className={cn("bg-white/12", resting && restingAvatarClassName)}
+        />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-sm text-white">{department.name}</span>
+        <span
+          className={cn(
+            "block truncate font-semibold text-sm",
+            resting ? "text-white/60" : "text-white",
+          )}
+        >
+          {department.name}
+        </span>
         <span className="flex flex-wrap gap-x-2.5 text-xs tabular-nums">
           {counts.map(({ key, value, className }) => (
             <span key={key} className={className}>
@@ -567,7 +588,7 @@ export function DirectorPanel(props: {
                     rows={done}
                     empty={gt`Nothing finished yet.`}
                   >
-                    {(row) => <MemberRow row={row} />}
+                    {(row) => <MemberRow row={row} side="left" />}
                   </Screen>
                 </>
               )}
@@ -584,8 +605,17 @@ export function DirectorPanel(props: {
         }}
       >
         {({ payload }) => (
-          // Off to the right, so the start of the next line stays in reach of the pointer.
-          <PopoverPopup align="end" width="lg" padding="none" touchBackdrop>
+          // Beside the line, so the next one stays in reach of the pointer, and on a denser glass
+          // than a menu: it holds long text over the bright casing.
+          <PopoverPopup
+            side={payload?.side ?? "right"}
+            align="start"
+            style={{ "--glass-opacity": "94%" } as CSSProperties}
+            width="xl"
+            padding="none"
+            touchBackdrop
+            collisionAvoidance={{ side: "shift", align: "shift" }}
+          >
             {payload === undefined ? null : (
               <MemberDetails
                 key={payload.member.thread.id}
