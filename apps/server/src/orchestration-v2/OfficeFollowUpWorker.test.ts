@@ -42,12 +42,15 @@ const member = (
     forkedFrom: null,
     activeProviderThreadId: null,
     latestRunId: `${id}-run`,
+    latestRunRequestedAt: at(92),
+    latestRunStartedAt: at(91),
     latestRunCompletedAt: at(60),
     activeRunId: null,
-    status: "completed",
+    status: role === "worker" ? "failed" : "completed",
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
-    latestUserMessageAt: at(90),
+    latestUserMessageAt: at(92),
+    latestUserAuthoredMessageAt: at(92),
     hasActionableProposedPlan: false,
     itemCount: 1,
     visibleItemCount: 1,
@@ -63,10 +66,9 @@ const member = (
 };
 
 const told = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
-  officeFollowUps(threads, DEFAULT_OFFICE_DEPARTMENTS, NOW_MS).map(({ director, stopped }) => [
-    director.id,
-    stopped.map(({ id }) => id),
-  ]);
+  officeFollowUps(threads, DEFAULT_OFFICE_DEPARTMENTS, NOW_MS, NOW_MS - 120 * 60_000).map(
+    ({ director, stopped }) => [director.id, stopped.map(({ id }) => id)],
+  );
 
 describe("officeFollowUps", () => {
   const director = member("director", "director");
@@ -82,7 +84,6 @@ describe("officeFollowUps", () => {
         member("stopped-first", "worker", { latestRunCompletedAt: at(90) }),
         member("answered", "worker", {
           ...report(100),
-          latestRunCompletedAt: at(100),
         }),
         member("asks-the-user", "worker", report(60)),
         member("just-stopped", "worker", { latestRunCompletedAt: at(5) }),
@@ -92,8 +93,56 @@ describe("officeFollowUps", () => {
         member("snoozed", "worker", { snoozedUntil: at(-60) }),
         member("never-ran", "worker", { latestRunId: null, latestRunCompletedAt: null }),
       ]),
-      [["director", ["stopped", "stopped-first", "answered"]]],
+      [["director", ["stopped", "answered", "stopped-first"]]],
     );
+  });
+
+  it("does not wake a director for old, finished, settled or blocked work", () => {
+    const resting = [
+      { status: "completed" },
+      {
+        status: "completed",
+        officeReport: { text: "Waiting on a third party", needsUser: [], at: at(60) },
+      },
+      { status: "waiting" },
+      { status: "queued" },
+      { status: "cancelled" },
+      { status: "interrupted", latestRunStopRequested: true },
+      { settledAt: at(10) },
+      { blockedOnThreadWait: true },
+      { hasActionableProposedPlan: true },
+      { pendingGuestMessageCount: 1 },
+      { latestUserMessageAt: at(5) },
+    ].map((state, index) => member(String(index), "worker", state));
+    assert.deepEqual(told([director, ...resting]), []);
+    const failed = member("failed", "worker");
+    const waiting = member("director", "director", {
+      officeReport: { text: "", needsUser: ["Choose"], at: at(60) },
+    });
+    assert.deepEqual(told([waiting, failed]), []);
+    assert.deepEqual(
+      officeFollowUps([director, failed], DEFAULT_OFFICE_DEPARTMENTS, NOW_MS, NOW_MS),
+      [],
+    );
+  });
+
+  it("skips a pre-update turn that recovery fails later, including a late start", () => {
+    const recovered = [
+      { latestRunRequestedAt: at(135), latestRunStartedAt: at(130) },
+      { latestRunRequestedAt: at(135), latestRunStartedAt: at(110) },
+      { latestRunStartedAt: null },
+      { latestRunRequestedAt: null },
+      { latestRunBackgroundWake: true },
+      { officeReport: { text: "Waiting on a supplier", needsUser: [], at: at(63) } },
+      {
+        officeReport: { text: "Approval", needsUser: ["Choose"], at: at(100) },
+        latestUserAuthoredMessageAt: at(110),
+      },
+    ].map((state, index) => member(String(index), "worker", state));
+    assert.deepEqual(told([director, ...recovered]), []);
+    assert.deepEqual(told([director, ...recovered, member("fresh", "worker")]), [
+      ["director", ["fresh"]],
+    ]);
   });
 
   it("waits for a busy director and skips a department without one", () => {
@@ -107,7 +156,7 @@ describe("officeFollowUps", () => {
 
   it("keeps its key until another worker stops", () => {
     const keyOf = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
-      officeFollowUps(threads, DEFAULT_OFFICE_DEPARTMENTS, NOW_MS)[0]?.key;
+      officeFollowUps(threads, DEFAULT_OFFICE_DEPARTMENTS, NOW_MS, NOW_MS - 120 * 60_000)[0]?.key;
     const older = member("older", "worker", { latestRunCompletedAt: at(90) });
     const newest = member("newest", "worker");
     assert.equal(keyOf([director, older, newest]), keyOf([director, newest]));

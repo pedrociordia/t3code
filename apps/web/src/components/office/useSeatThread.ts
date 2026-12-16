@@ -62,8 +62,9 @@ export function useSeatThread() {
     (
       current: EnvironmentThreadShell,
       seat: OfficeSeatRequest | null,
-      departments: ReadonlyArray<OfficeDepartment> = readOfficeDepartments(current.environmentId),
+      knownDepartments?: ReadonlyArray<OfficeDepartment>,
     ): Promise<boolean> => {
+      const departments = knownDepartments ?? readOfficeDepartments(current.environmentId);
       const plan =
         seat === null ? null : planSeat(current.environmentId, seat, current, departments);
       if (plan !== null && plan.problem !== null) {

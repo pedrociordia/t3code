@@ -27,25 +27,42 @@ const millis = (at: DateTime.Utc | null | undefined) =>
 const atRest = (thread: OrchestrationV2ThreadShell, nowMs: number) =>
   thread.deletedAt === null &&
   thread.archivedAt === null &&
+  thread.settledOverride !== "settled" &&
+  thread.settledAt === null &&
   thread.activeRunId === null &&
   thread.activityRunStatus == null &&
   thread.pendingRuntimeRequest === null &&
+  !thread.latestRunStopRequested &&
+  !thread.blockedOnThreadWait &&
+  !thread.hasActionableProposedPlan &&
+  !thread.pendingGuestMessageCount &&
   thread.limitRecovery == null &&
   (thread.pendingBackgroundTasks ?? []).length === 0 &&
   (thread.runningSubagentCount ?? 0) === 0 &&
-  millis(thread.snoozedUntil) <= nowMs;
+  millis(thread.snoozedUntil) <= nowMs &&
+  (!thread.officeReport?.needsUser.length ||
+    millis(thread.latestUserAuthoredMessageAt) > millis(thread.officeReport.at));
 
-/** Stopped a while ago, still open, and nothing it asked the user is left unanswered. */
-const leftOpen = (thread: OrchestrationV2ThreadShell, nowMs: number) => {
-  const { officeReport: report, latestRunCompletedAt: stoppedAt } = thread;
-  if (!atRest(thread, nowMs) || thread.settledOverride === "settled") return false;
-  if (thread.latestRunId === null || stoppedAt == null) return false;
-  if (nowMs - millis(stoppedAt) < STOPPED_FOR_MS) return false;
-  const asksUser =
-    report !== undefined &&
-    report.needsUser.length > 0 &&
-    millis(thread.latestUserMessageAt) <= millis(report.at);
-  return !asksUser;
+/** A completed turn may be waiting on someone outside the app. Only follow up on a
+ * known failure since startup, never on a previous session or a deliberate stop. */
+const leftOpen = (thread: OrchestrationV2ThreadShell, nowMs: number, startedAtMs: number) => {
+  const stoppedAt = millis(thread.latestRunCompletedAt);
+  return (
+    thread.status === "failed" &&
+    thread.latestRunId !== null &&
+    // Recovery can fail an older run after the server is back, even with continuation off.
+    millis(thread.latestRunRequestedAt) > startedAtMs &&
+    millis(thread.latestRunStartedAt) >= millis(thread.latestRunRequestedAt) &&
+    stoppedAt >= millis(thread.latestRunStartedAt) &&
+    !thread.latestRunBackgroundWake &&
+    !thread.latestRunQuiet &&
+    thread.lastErrorClass !== "usage_limit" &&
+    thread.lastErrorClass !== "permission_error" &&
+    millis(thread.officeReport?.at) < millis(thread.latestRunRequestedAt) &&
+    millis(thread.latestUserMessageAt) <= stoppedAt &&
+    nowMs - stoppedAt >= STOPPED_FOR_MS &&
+    atRest(thread, nowMs)
+  );
 };
 
 /** Who to tell about the workers it left stopped. One entry per director that is free to act. */
@@ -53,12 +70,18 @@ export function officeFollowUps(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   departments: ReadonlyArray<OfficeDepartment>,
   nowMs: number,
+  startedAtMs: number,
 ) {
   return officeRoster(threads, departments).rooms.flatMap(({ directors, workers }) => {
     const [director] = directors;
-    if (director === undefined || !atRest(director, nowMs)) return [];
+    if (
+      director === undefined ||
+      (director.status !== "completed" && director.status !== "idle") ||
+      !atRest(director, nowMs)
+    )
+      return [];
     const stopped = workers
-      .filter((worker) => leftOpen(worker, nowMs))
+      .filter((worker) => leftOpen(worker, nowMs, startedAtMs))
       .toSorted(
         (left, right) => millis(right.latestRunCompletedAt) - millis(left.latestRunCompletedAt),
       );
@@ -77,7 +100,7 @@ const followUpText = (stopped: ReadonlyArray<OrchestrationV2ThreadShell>) => {
     "These workers of yours stopped and are still open:",
     ...listed,
     ...(rest === 0 ? [] : [`- and ${rest} more in t3_office_read`]),
-    "For each one, read only its last message with t3_thread_read and do one thing. Finished, tested and in the shared knowledge base: archive it with t3_thread_organize. Anything missing: send it back with t3_thread_send and say exactly what. Waiting on the user: leave it and name what for in your report. Tell another director now if their work depends on any of these.",
+    "Check the last message of each with t3_thread_read. Leave completed work and anything waiting on the user or a third party alone. Report what is needed. Only send unfinished, actionable work back with t3_thread_send, after checking for a newer attempt or a pending action.",
   ].join("\n");
 };
 
@@ -87,6 +110,7 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettings.ServerSettingsService;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const told = new Map<ThreadId, { readonly key: string; readonly atMs: number }>();
+    const startedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
     let sweptAtMs = 0;
     const sweep = Effect.fn("OfficeFollowUpWorker.sweep", { attributes: routineSpan })(
       function* () {
@@ -99,12 +123,12 @@ export const layer = Layer.effectDiscard(
           snapshot.threads,
           office.departments,
           nowMs,
+          startedAtMs,
         )) {
           const last = told.get(director.id);
           if (last !== undefined && (last.key === key || nowMs - last.atMs < FOLLOW_UP_INTERVAL_MS))
             continue;
           told.set(director.id, { key, atMs: nowMs });
-          // Stable ids: a restart forgets who was told, and the second command is then a replay.
           yield* threads
             .dispatch({
               type: "message.dispatch",

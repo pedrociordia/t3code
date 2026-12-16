@@ -18,6 +18,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
+import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   FetchHttpClient,
@@ -113,6 +114,7 @@ const make = Effect.gen(function* () {
   const httpServer = yield* HttpServer.HttpServer;
   const state = yield* SubscriptionRef.make<GrokBotLinkState>({ status: "disconnected" });
   const work = yield* FiberHandle.make();
+  const controls = yield* Semaphore.make(1);
 
   const post = (request: HttpClientRequest.HttpClientRequest) =>
     http
@@ -236,6 +238,7 @@ const make = Effect.gen(function* () {
     const session = yield* openSession;
     const answers = yield* FiberSet.make<void, never>();
     const renewAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(SESSION_RENEWAL);
+    let first = true;
     while ((yield* Clock.currentTimeMillis) < renewAt) {
       // Revoking "Grok Bot" under authorized clients ends the link, rather than leaving
       // it to sign in again on the next renewal or restart.
@@ -246,7 +249,11 @@ const make = Effect.gen(function* () {
             error.httpStatus === 401 ? new LinkRevoked({}) : interrupted(error),
           ),
         );
-      const response = yield* officeRequest(credential, { op: "recoger" });
+      // An empty queue would otherwise delay the first proof of reachability by 20 seconds.
+      const response = yield* officeRequest(
+        credential,
+        first ? { op: "recoger", sin_espera: true } : { op: "recoger" },
+      );
       if (response.status !== 200) return yield* new LinkInterrupted({});
       const { peticiones } = yield* HttpClientResponse.schemaBodyJson(PendingRequests)(
         response,
@@ -262,7 +269,8 @@ const make = Effect.gen(function* () {
           ),
         );
       }
-      if (peticiones.length === 0) yield* Effect.sleep(Duration.millis(250));
+      if (!first && peticiones.length === 0) yield* Effect.sleep(Duration.millis(250));
+      first = false;
     }
     yield* FiberSet.awaitEmpty(answers);
   });
@@ -337,6 +345,9 @@ const make = Effect.gen(function* () {
   );
 
   const connect = Effect.fn("GrokBotLink.connect")(function* () {
+    const current = yield* SubscriptionRef.get(state);
+    if (current.status === "waiting") return { approvalUrl: current.approvalUrl };
+    if (current.status === "connected") return yield* new GrokBotLinkError({ reason: "busy" });
     const { label } = yield* environment.getDescriptor;
     const response = yield* linkRequest("crear", { aparato: "oficina", nombre: label }).pipe(
       Effect.mapError((cause) => new GrokBotLinkError({ reason: "unavailable", cause })),
@@ -349,7 +360,7 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.set(state, { status: "waiting", approvalUrl: link.url });
     yield* FiberHandle.run(work, awaitApproval(link));
     return { approvalUrl: link.url };
-  });
+  }, controls.withPermits(1));
 
   const disconnect = Effect.fn("GrokBotLink.disconnect")(function* () {
     const credential = yield* savedCredential;
@@ -361,9 +372,10 @@ const make = Effect.gen(function* () {
     // Without a credential here nothing answers Grok Bot, so PolarGate may be told later.
     if (Option.isSome(credential))
       yield* officeRequest(credential.value, { op: "desconectar" }).pipe(Effect.ignore);
-  });
+  }, controls.withPermits(1));
 
   const start = Effect.fn("GrokBotLink.start")(function* () {
+    if (Option.isSome(yield* FiberHandle.get(work))) return;
     const credential = yield* savedCredential.pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not read the Grok Bot link", { error }).pipe(
@@ -374,7 +386,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(credential)) return;
     yield* SubscriptionRef.set(state, { status: "connected", reachable: false });
     yield* FiberHandle.run(work, serve(credential.value));
-  });
+  }, controls.withPermits(1));
 
   return GrokBotLink.of({
     changes: SubscriptionRef.changes(state),

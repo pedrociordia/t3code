@@ -13,7 +13,10 @@ import {
   useOfficeDepartments,
 } from "../../lib/office";
 import { officeAtRest } from "../office/officePage.logic";
-import type { OfficeRoomEdge, OfficeTeamStanding } from "./officeRooms";
+import { observeResize } from "../../lib/observeResize";
+import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
+import { OFFICE_LEAD_NAME } from "@t3tools/shared/officeIdentity";
+import { officeWorkerLabel, type OfficeRoomEdge, type OfficeTeamStanding } from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -564,6 +567,37 @@ export function SortableThreadRow(
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
 export type SidebarSweepAction = "unsettle" | "unsnooze";
+let projectMeasure: CanvasRenderingContext2D | null = null;
+
+// A browser ellipsis inside a separate closing bracket leaves a variable gap.
+// Measure only the project slot, with the same shared observer as the sidebar.
+function fitOfficeProject(node: HTMLElement | null) {
+  if (!node) return;
+  const full = node.textContent;
+  return observeResize(node, ([entry]) => {
+    const width = entry?.contentRect.width;
+    if (!width || !full) return;
+    const context = (projectMeasure ??= document.createElement("canvas").getContext("2d"));
+    if (!context) return;
+    context.font = getComputedStyle(node).font;
+    if (context.measureText(full).width <= width) {
+      node.removeAttribute("data-compact");
+      return;
+    }
+    const letters = Array.from(full.slice(1, -1));
+    let low = 0;
+    let high = letters.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (context.measureText(`[${letters.slice(0, mid).join("")}…]`).width <= width) low = mid;
+      else high = mid - 1;
+    }
+    const end = graphemeCutIndex(letters, low);
+    const prefix = trimCutPrefix(letters.slice(0, end).join(""), letters[end] ?? "");
+    node.dataset.compact = `[${prefix}…]`;
+  });
+}
+
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
     <>
@@ -1227,10 +1261,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const worker = office?.kind === "agent" ? officeWorkerLabel(office) : null;
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: worker?.title ?? thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: worker ? null : props.projectDisplayName,
     isActive: props.isActive,
   });
 
@@ -2070,8 +2105,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
 
   if (office) {
-    const doing =
-      office.kind === "agent" ? office.task : (thread.goal?.objective ?? thread.officeAssignment);
+    const doing = worker ? worker.task : (thread.goal?.objective ?? thread.officeAssignment);
     const customers = office.kind === "agent" ? office.customer : props.officeCustomers;
     // Under the status, so the times of every row end on one line and so do the toggles.
     const badges = (
@@ -2098,11 +2132,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : null;
     const subtitle = [role, customers].filter(Boolean).join(" · ");
     const isAgent = office.kind === "agent";
-    const name =
-      isAgent && office.number !== null ? `${office.name} ${office.number}` : office.name;
-    const doingClassName = shouldRecede
-      ? "text-secondary-label group-hover/sidebar-row:text-sidebar-foreground"
-      : "text-sidebar-foreground/85";
+    const name = worker?.name ?? office.name;
+    const doingClassName =
+      shouldRecede && !isAgent
+        ? "text-secondary-label group-hover/sidebar-row:text-sidebar-foreground"
+        : "text-sidebar-foreground/85";
     return (
       <li
         data-thread-item={threadKey}
@@ -2136,8 +2170,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid="sidebar-row-office"
+              aria-expanded={
+                office.kind === "director" && nestToggle ? !props.nestCollapsed : undefined
+              }
               aria-busy={isRegeneratingTitle || undefined}
-              className={rowSurfaceClassName}
+              className={cn(
+                rowSurfaceClassName,
+                office.kind === "trainer" &&
+                  office.name === OFFICE_LEAD_NAME &&
+                  "border border-sidebar-border",
+              )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
@@ -2168,9 +2210,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               />
             </span>
             <div className="min-w-0 flex-1">
-              <div className={cn("flex min-w-0 items-center gap-1.5", isAgent ? "h-4.5" : "h-5")}>
+              <div
+                className={cn("flex min-w-0 items-center gap-1.5", isAgent ? "min-h-4.5" : "h-5")}
+              >
                 {isRenaming ? (
                   title
+                ) : worker ? (
+                  <span className="office-worker-title flex min-w-0 flex-1 items-baseline gap-1 text-sm leading-4.5 font-normal text-sidebar-foreground">
+                    <span>{name}</span>
+                    {worker.project ? (
+                      <strong
+                        key={worker.project}
+                        ref={fitOfficeProject}
+                        className="min-w-0 flex-1 font-bold"
+                      >
+                        <bdi>[{worker.project}]</bdi>
+                      </strong>
+                    ) : null}
+                  </span>
                 ) : (
                   <span
                     className={cn(
@@ -2203,7 +2260,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     isAgent ? "h-4.5 items-center" : "items-start",
                   )}
                 >
-                  {departmentLabel}
                   <span
                     className={cn(
                       "min-w-0 flex-1 text-xs",
@@ -2212,11 +2268,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     )}
                     dir={textDirection(doing ?? customers ?? "")}
                   >
-                    {isAgent && customers ? (
-                      <span className="text-secondary-label">
-                        {doing ? `${customers} · ` : customers}
-                      </span>
-                    ) : null}
                     {doing}
                   </span>
                   {isAgent ? badges : null}

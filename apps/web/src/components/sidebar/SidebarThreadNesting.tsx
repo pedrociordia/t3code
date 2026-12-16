@@ -37,43 +37,65 @@ function useCollapsedNests() {
   return { collapsedKeys: new Set(stored), toggleNest };
 }
 
-const FOLD_AFTER_IDLE_SECONDS = 5;
-
-const isDepartmentInUse = (directorKey: string) =>
-  document.querySelector(
-    `[data-office-director=${JSON.stringify(directorKey)}]:is(:hover, :has(:focus-visible))`,
-  ) !== null;
-
-/**
- * Keeps every department closed but the one the user opened, which closes again a few seconds
- * after the pointer and the keyboard leave it. Other nests stay the way the user left them.
- */
-export function useSidebarFolds(directorKeys: ReadonlySet<string>) {
+/** A department stays open across chat changes within its room. Other nests keep their saved state. */
+export function useSidebarFolds(directorKeys: ReadonlySet<string>, leadKeys: ReadonlySet<string>) {
   const { collapsedKeys, toggleNest } = useCollapsedNests();
   const [openDirectorKey, setOpenDirectorKey] = useState<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer reads hover and focus, which only the DOM knows.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to clicks outside the sidebar while a department is open
   useEffect(() => {
     if (openDirectorKey === null) return;
-    let idleSeconds = 0;
-    const timer = setInterval(() => {
-      idleSeconds = isDepartmentInUse(openDirectorKey) ? 0 : idleSeconds + 1;
-      if (idleSeconds >= FOLD_AFTER_IDLE_SECONDS) setOpenDirectorKey(null);
-    }, 1_000);
-    return () => clearInterval(timer);
+    // Wait for the click: folding on pointerdown can move the intended target before pointerup.
+    // A drop opens its destination before the browser clicks the rows' common ancestor.
+    let pressed: EventTarget | null = null;
+    // A keyboard-focused label can wrap. Keep its height until pointerup has hit its target.
+    let heldRow: Element | null = null;
+    const release = () => {
+      heldRow?.removeAttribute("data-hold-title");
+      heldRow = null;
+    };
+    const rememberPress = (event: PointerEvent) => {
+      release();
+      pressed = event.target;
+      const active = document.activeElement;
+      if (active?.matches("[data-sidebar-row]:focus-visible")) {
+        heldRow = active;
+        heldRow.setAttribute("data-hold-title", "");
+      }
+    };
+    const closeOutside = (event: MouseEvent) => {
+      if (event.detail > 0 && event.target !== pressed) return;
+      const room =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-office-director]")
+          : null;
+      if (room?.dataset.officeDirector !== openDirectorKey) setOpenDirectorKey(null);
+    };
+    document.addEventListener("pointerdown", rememberPress, true);
+    document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
+    document.addEventListener("click", closeOutside, true);
+    return () => {
+      release();
+      document.removeEventListener("pointerdown", rememberPress, true);
+      document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
+      document.removeEventListener("click", closeOutside, true);
+    };
   }, [openDirectorKey]);
   return {
     collapsedKeys: new Set([
-      ...[...collapsedKeys].filter((key) => !directorKeys.has(key)),
+      ...[...collapsedKeys].filter((key) => !directorKeys.has(key) && !leadKeys.has(key)),
       ...[...directorKeys].filter((key) => key !== openDirectorKey),
     ]),
     // Stable: every row takes it.
     toggleNest: useStableCallback((threadKey: string) => {
       if (directorKeys.has(threadKey))
         setOpenDirectorKey((open) => (open === threadKey ? null : threadKey));
-      else toggleNest(threadKey);
+      else if (!leadKeys.has(threadKey)) toggleNest(threadKey);
     }),
     openDepartment: (threadKey: string) => {
       if (directorKeys.has(threadKey)) setOpenDirectorKey(threadKey);
+      else if (leadKeys.has(threadKey)) setOpenDirectorKey(null);
     },
   };
 }
@@ -118,6 +140,7 @@ export function SidebarNestToggle(props: {
     <Button
       size={props.collapsed ? "micro" : "icon-micro"}
       variant="ghost-muted"
+      data-sidebar-nest-toggle=""
       aria-expanded={!props.collapsed}
       aria-label={props.collapsed ? showLabel : gt`Hide nested threads`}
       className="shrink-0"

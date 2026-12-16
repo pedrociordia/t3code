@@ -7,6 +7,27 @@ import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 import { officeStanding } from "../office/officePage.logic";
 import { officeTint } from "./OfficeAvatar";
 
+/** Only a project named in the worker title belongs here. The workspace may span many projects. */
+export function officeWorkerLabel(worker: Extract<OfficeIdentity, { kind: "agent" }>) {
+  const name = worker.number === null ? worker.name : `${worker.name} ${worker.number}`;
+  let task = worker.task.trim();
+  const customer = worker.customer?.trim();
+  if (customer) {
+    const suffix = `[${customer}]`;
+    while (task.endsWith(suffix)) task = task.slice(0, -suffix.length).trimEnd();
+    for (const prefix of [`${customer} · `, `${suffix} `]) {
+      if (task.startsWith(prefix)) task = task.slice(prefix.length).trimStart();
+    }
+  }
+  const project = customer && customer.toLowerCase() !== "developer" ? customer : null;
+  return {
+    name,
+    project,
+    task,
+    title: [project ? `${name} [${project}]` : name, task].filter(Boolean).join(" - "),
+  };
+}
+
 export type OfficeRoomEdge = "only" | "first" | "middle" | "last";
 export interface OfficeRoomRow {
   readonly tint: ProjectIconColor;
