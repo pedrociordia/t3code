@@ -17,7 +17,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { resetCreditChoices, usageWindowLabel } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
@@ -228,7 +228,7 @@ export function UsageAccountScreen() {
           </View>
           <Card>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {window.label}
+              {usageWindowLabel(window, m)}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
               {showUsed

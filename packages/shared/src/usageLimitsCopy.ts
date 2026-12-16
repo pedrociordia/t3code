@@ -39,6 +39,26 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
   },
 };
 
+const USAGE_WINDOW_COPY: Readonly<Record<string, string | Msg>> = {
+  Session: msg({ context: "usage limit that refills every few hours" })`Session`,
+  Weekly: msg({ context: "usage limit that refills every week" })`Weekly`,
+  Monthly: msg({ context: "usage limit that refills every month" })`Monthly`,
+};
+
+/**
+ * Servers name windows in English, some after their group, as in "Gemini · Weekly".
+ * @public
+ */
+export function usageWindowLabel(
+  window: Pick<ServerProviderUsageWindow, "label">,
+  resolve: M = mSource,
+): string {
+  const groupEnd = window.label.lastIndexOf("· ") + 1;
+  const copy = USAGE_WINDOW_COPY[window.label.slice(groupEnd).trim()];
+  if (copy === undefined) return window.label;
+  return groupEnd === 0 ? resolve(copy) : `${window.label.slice(0, groupEnd)} ${resolve(copy)}`;
+}
+
 /** @public */
 export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: M = mSource) {
   const details = cursorUsageWindowDetailsBase(id, pool);

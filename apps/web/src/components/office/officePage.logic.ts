@@ -40,16 +40,31 @@ const NEEDS_YOU: ReadonlySet<ThreadListStatus> = new Set([
   "limited",
 ]);
 
-export const threadNeedsYou = (status: ThreadListStatus) => NEEDS_YOU.has(status);
+const NO_ASKS: ReadonlyArray<string> = [];
+export const timeOf = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
+
+/** Whether this thread works or waits on the user, the one answer behind every count and light. */
+export function officeStanding(thread: EnvironmentThreadShell) {
+  const status = resolveThreadListStatus(thread);
+  if (status === "working" || status === "preparing" || status === "waiting") {
+    return { working: true, stopped: false, needsYou: false, asks: NO_ASKS };
+  }
+  const { latestUserMessageAt, officeReport } = thread;
+  // Writing to the thread after its report is how the user answers what it asked.
+  const asks =
+    officeReport !== undefined && timeOf(latestUserMessageAt) <= timeOf(officeReport.at)
+      ? officeReport.needsUser
+      : NO_ASKS;
+  const stopped = NEEDS_YOU.has(status);
+  return { working: false, stopped, needsYou: stopped || asks.length > 0, asks };
+}
 
 /** How many of these threads work right now, and how many wait on the user. */
 export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) {
-  let working = 0;
-  let needsYou = 0;
-  for (const thread of threads) {
-    const status = resolveThreadListStatus(thread);
-    if (status === "working" || status === "preparing") working += 1;
-    else if (threadNeedsYou(status)) needsYou += 1;
-  }
-  return { people: threads.length, working, needsYou };
+  const standings = threads.map(officeStanding);
+  return {
+    people: threads.length,
+    working: standings.filter(({ working }) => working).length,
+    needsYou: standings.filter(({ needsYou }) => needsYou).length,
+  };
 }

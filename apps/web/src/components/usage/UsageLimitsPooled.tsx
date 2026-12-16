@@ -47,6 +47,7 @@ import {
   formatDuration,
   formatResetsIn,
   resetCreditChoices,
+  usageWindowLabel,
 } from "@t3tools/shared/usageLimitsCopy";
 
 export function accountInitials(email: string): string {
@@ -867,7 +868,7 @@ export function UsageLimitsPooled({
                     key={window.id}
                     className="flex justify-between gap-3 text-sm text-muted-foreground"
                   >
-                    <span>{window.label}</span>
+                    <span>{usageWindowLabel(window, m)}</span>
                     <span>
                       {showUsed
                         ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`

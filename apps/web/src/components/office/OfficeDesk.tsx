@@ -12,7 +12,7 @@ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { OfficeFigure } from "../sidebar/OfficeAvatar";
 import { resolveSidebarThreadStatus, ThreadTopStatusLabel } from "../sidebar/SidebarThreadRow";
 import { OfficeScreenGlyph, type OfficeScreen } from "./OfficeScreenGlyph";
-import { officeScreenOf, officeThreadRef } from "./officePage.logic";
+import { officeScreenOf, officeStanding, officeThreadRef } from "./officePage.logic";
 
 export type OfficeDeskRank = "boss" | "agent";
 
@@ -73,12 +73,22 @@ export function OfficeDesk(props: {
   const gt = useGT();
   const ref = officeThreadRef(thread);
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[ref.key]);
-  const { status, topStatus } = resolveSidebarThreadStatus(
+  const row = resolveSidebarThreadStatus(
     thread,
     resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
     null,
     gt,
   );
+  const resting = row.topStatus === null || row.topStatus.icon === "done";
+  // A thread at rest can still wait for an answer, and the counts of its room include it.
+  const topStatus =
+    resting && officeStanding(thread).needsYou
+      ? {
+          label: gt({ context: "an agent that finished and needs an answer" })`Waiting for you`,
+          icon: "input" as const,
+          className: "text-warning-foreground",
+        }
+      : row.topStatus;
   const agent = identity.kind === "agent";
   const name =
     agent && identity.number !== null ? `${identity.name} ${identity.number}` : identity.name;
@@ -117,7 +127,7 @@ export function OfficeDesk(props: {
       )}
       <span className="mt-1 text-xs">
         {topStatus ? (
-          <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+          <ThreadTopStatusLabel topStatus={topStatus} status={row.status} thread={thread} />
         ) : (
           <span className="text-muted-foreground">
             {gt({ context: "an agent with nothing to do right now" })`Free`}
