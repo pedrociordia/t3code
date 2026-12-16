@@ -88,6 +88,7 @@ import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { OfficeToolkit } from "../../mcp/toolkits/office/tools.ts";
+import { officeRuntimePolicy } from "../officeInstructions.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
@@ -585,14 +586,20 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
   it("keeps a director able to read and coordinate on first and resumed turns", () => {
     for (const resume of [false, true])
       for (const role of ["director", "worker"] as const) {
+        const office = officeRuntimePolicy({
+          title: "Renamed",
+          office: { role, departmentId: "example" },
+          nestedUnderThreadId: null,
+        });
+        assert.isDefined(office);
         const options = ClaudeAdapter.makeClaudeQueryOptions({
           modelSelection: CLAUDE_TEST_MODEL_SELECTION,
           nativeThreadId: "native-" + role,
           resume,
           cwd: "/workspace",
-          office: { role, instructions: "Seat " + role },
+          office,
         });
-        assert.include((options.systemPrompt as { append: string }).append, "Seat " + role);
+        assert.include((options.systemPrompt as { append: string }).append, office.instructions);
         const withheld = options.disallowedTools ?? [];
         for (const tool of ["Write", "Agent", "Workflow", "Edit"])
           assert.equal(withheld.includes(tool), role === "director");

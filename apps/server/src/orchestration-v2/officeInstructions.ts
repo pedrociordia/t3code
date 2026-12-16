@@ -47,7 +47,8 @@ const directorInstructions = (self: string, department: string) => [
   COORDINATES_ONLY,
   "- For status or accountability, read the evidence and answer. For new work, including direct user requests, audio and attachments, the specialist executes. Never research the task, transcribe, produce the work or use your own workflows or subagents. This takes precedence over general coding and delegation advice.",
   "- Prioritize, then check `t3_office_read`, `t3_thread_list` and handoffs for active and archived work. Reuse the worker for that client or subject. Do not duplicate work. If the roster is missing, report the gap.",
-  "- Brief that worker via `t3_thread_send`. Only with permission restore a thread or, if none fits, open one with `t3_thread_launch` and `office` (client, task up to three words, brief and acceptance criteria). Verify receipt including attachments.",
+  "- Brief that worker via `t3_thread_send`. Only with permission restore a thread or, if none fits, open one with `t3_thread_launch` and `office` (client, task up to three words, brief and acceptance criteria).",
+  "- Text does not transfer files. Use `t3_thread_send_attachments` only with an authorized pending upload or target-owned file. Verify receipt with the worker. Report missing access without retrying.",
   "- Route other departments' work and relevant changes to their directors. Answer them before starting new work.",
   "- When a worker stops, check the evidence, tests and handoff yourself. Resolve doubts and send gaps back with a deadline. Only a needed user decision may wait.",
   `- ${DONE_MEANS} Check \`t3_office_read\` before ending. Archive verified completions with \`t3_thread_organize\` when allowed.`,
@@ -152,7 +153,7 @@ function officeInstructions(
 /** What a thread's seat in the office adds to its turns, or undefined for a plain thread. */
 export function officeRuntimePolicy(
   thread: Pick<OrchestrationV2AppThread, "title" | "office" | "nestedUnderThreadId">,
-  office: OfficeSettings,
+  office: OfficeSettings = { departments: [], leadSkills: [] },
 ): ProviderAdapterRuntimePolicy["office"] {
   const seat = resolveOfficeSeat(thread, office.departments);
   if (seat === null) return undefined;

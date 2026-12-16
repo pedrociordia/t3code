@@ -29,6 +29,8 @@ it("keeps direct requests with the specialist in every department", () => {
           "archived",
           "permission",
           "receipt",
+          "t3_thread_send_attachments",
+          "pending upload",
           "evidence",
           "tests",
           "handoff",

@@ -2,6 +2,7 @@ import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { officeRuntimePolicy } from "../officeInstructions.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
 import {
@@ -222,10 +223,16 @@ describe("CodexAdapter runtime policy", () => {
       Effect.gen(function* () {
         for (const role of ["director", "worker"] as const) {
           const { thread, controller } = yield* openCodexHarness({ scenario: "office-" + role });
+          const office = officeRuntimePolicy({
+            title: "Renamed",
+            office: { role, departmentId: "example" },
+            nestedUnderThreadId: null,
+          });
+          assert.isDefined(office);
           const runtimePolicy = {
             ...CODEX_TEST_RUNTIME_POLICY,
             runtimeMode: "full-access" as const,
-            office: { role, instructions: "Seat " + role },
+            office,
             sandboxPolicy: { type: "dangerFullAccess" },
           };
           const turn = yield* CodexAdapter.buildCodexTurnStartParams({
@@ -234,7 +241,7 @@ describe("CodexAdapter runtime policy", () => {
             runtimePolicy,
             modelSelection: CODEX_TEST_MODEL_SELECTION,
           });
-          assert.equal(turn.additionalContext?.["t3_code_office"]?.value, "Seat " + role);
+          assert.equal(turn.additionalContext?.["t3_code_office"]?.value, office.instructions);
           assert.equal(
             turn.sandboxPolicy?.type,
             role === "director" ? "readOnly" : "dangerFullAccess",
