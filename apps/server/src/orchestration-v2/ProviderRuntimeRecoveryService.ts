@@ -691,6 +691,13 @@ export const make = Effect.gen(function* () {
           },
         });
       }
+      // Decided from the pre-recovery state, before the events below settle the run.
+      const resumingRunId = continueAfterRestart
+        ? restartContinuationRun(
+            { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
+            now,
+          )?.id
+        : undefined;
       for (const run of runs) {
         events.push({
           id: yield* allocateEventId(),
@@ -808,7 +815,13 @@ export const make = Effect.gen(function* () {
           });
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
-        if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
+        // A run that resumes by itself is not a loss either.
+        if (
+          run.status === "queued" ||
+          unsentResumeRunIds.includes(run.id) ||
+          run.id === resumingRunId
+        )
+          continue;
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",
@@ -834,7 +847,7 @@ export const make = Effect.gen(function* () {
             completedAt: now,
             updatedAt: now,
             type: "system_notice",
-            message: detail,
+            message: "The app closed here and left this turn unfinished.",
           },
         });
       }
@@ -1008,12 +1021,7 @@ export const make = Effect.gen(function* () {
         });
       }
       const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(
-              { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
-              now,
-            )
-          : undefined;
+        trigger === "startup" ? projection.runs.find((run) => run.id === resumingRunId) : undefined;
       let processLossCount = 1;
       // Normal upgrades must not exhaust an unfinished turn's crash allowance.
       if (
