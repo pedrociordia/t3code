@@ -157,7 +157,7 @@ const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   options?: {
     readonly workspaceFolders?: Layer.Layer<WorkspaceFolders.WorkspaceFolders>;
-    readonly settings?: Layer.Layer<ServerSettings.ServerSettingsService>;
+    readonly settings?: ReturnType<typeof ServerSettings.layerTest>;
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
   },
 ) =>
@@ -189,7 +189,9 @@ const unavailableSettings = Layer.effect(
 ).pipe(Layer.provide(ServerSettings.layerTest()));
 
 for (const available of [true, false]) {
-  const layer = available ? layerTest : layerWithPolicy(undefined, { settings: unavailableSettings });
+  const layer = available
+    ? layerTest
+    : layerWithPolicy(undefined, { settings: unavailableSettings });
   it.layer(layer)(`Office seats with settings ${available ? "available" : "unavailable"}`, (it) => {
     it.effect("keeps explicit seats, opt-outs and legacy identities distinct", () =>
       Effect.gen(function* () {
