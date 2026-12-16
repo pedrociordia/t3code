@@ -9084,12 +9084,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("tells office directors' shells their last real assignment", () =>
+  it.effect("tells office shells their last assignment and report", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
-      const assignmentFor = Effect.fnUntraced(function* (key: string, title: string) {
+      const shellsFor = Effect.fnUntraced(function* (key: string, title: string) {
         const threadId = ThreadId.make(`thread:office:${key}`);
+        const directorId = ThreadId.make("thread:office:director");
         yield* store.apply({
           id: EventId.make(`event:office:${key}`),
           type: "thread.created",
@@ -9108,7 +9109,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             branch: null,
             worktreePath: null,
             activeProviderThreadId: null,
-            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            lineage:
+              threadId === directorId
+                ? { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId }
+                : {
+                    parentThreadId: directorId,
+                    relationshipToParent: "subagent",
+                    rootThreadId: directorId,
+                  },
             forkedFrom: null,
             createdAt: now,
             updatedAt: now,
@@ -9119,13 +9127,28 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             deletedAt: null,
           },
         });
-        for (const [index, [createdBy, creationSource, text]] of (
+        for (const [index, [createdBy, creationSource, text, role, streaming]] of (
           [
+            [
+              "agent",
+              "provider",
+              "**Status:** sent.\n\n**Waiting on you:**\n- Sign it",
+              "assistant",
+            ],
+            ["agent", "provider", "Half a sen", "assistant", true],
             ["user", "web", "Plan the launch"],
             ["agent", "mcp", "Review the **invoices**\n\nfor March"],
             ["user", "web", "ok, go on"],
             ["agent", "server", "Continue where you left off"],
-          ] as const
+          ] satisfies ReadonlyArray<
+            readonly [
+              "user" | "agent",
+              "web" | "mcp" | "server" | "provider",
+              string,
+              "assistant"?,
+              true?,
+            ]
+          >
         ).entries()) {
           const at = DateTime.add(now, { seconds: index });
           const id = MessageId.make(`message:office:${key}:${index}`);
@@ -9141,10 +9164,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               threadId,
               runId: null,
               nodeId: null,
-              role: "user",
+              role: role ?? "user",
               text,
               attachments: [],
-              streaming: false,
+              streaming: streaming ?? false,
               createdAt: at,
               updatedAt: at,
             },
@@ -9156,17 +9179,27 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const memoryShell = ProjectionStore.threadShellFromProjection(
           yield* store.getThreadProjection(threadId),
         );
-        return [sqlShell?.officeAssignment, memoryShell.officeAssignment];
+        return [sqlShell, memoryShell].map((shell) => [
+          shell?.officeAssignment,
+          shell?.officeReport,
+        ]);
       });
-      const expected = "Review the invoices for March";
-      assert.deepEqual(yield* assignmentFor("director", "⚡️ Pikachu - Desarrollo"), [
-        expected,
-        expected,
+      const report = { text: "sent.", needsUser: ["Sign it"], at: now };
+      const director = ["Review the invoices for March", report];
+      assert.deepEqual(yield* shellsFor("director", "⚡️ Pikachu - Desarrollo"), [
+        director,
+        director,
       ]);
-      assert.deepEqual(yield* assignmentFor("ordinary", "Login - fix redirect"), [
-        undefined,
-        undefined,
-      ]);
+      const agent = [undefined, report];
+      assert.deepEqual(yield* shellsFor("agent", "Raichu 1 - Invoices [Acme]"), [agent, agent]);
+      const ordinary = [undefined, undefined];
+      assert.deepEqual(yield* shellsFor("ordinary", "Login - fix redirect"), [ordinary, ordinary]);
+      assert.deepEqual(
+        (yield* store.listActiveShellIndex()).flatMap((entry) =>
+          entry.isOfficeAgent ? [entry.id] : [],
+        ),
+        [ThreadId.make("thread:office:agent")],
+      );
     }),
   );
 

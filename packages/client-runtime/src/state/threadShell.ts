@@ -121,12 +121,16 @@ export function movedThreadCopyKeys(
 // Subagents, side chats and tasks delegated from a listed parent have no list row,
 // so an open one is represented by its nearest listed ancestor. A broken chain
 // (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
-export function resolveListedAncestorThreadRef(
-  ref: ScopedThreadRef,
-  threads: readonly Pick<
+// `isListed` names threads that keep a row of their own whatever their lineage.
+export function resolveListedAncestorThreadRef<
+  T extends Pick<
     EnvironmentThreadShell,
     "id" | "environmentId" | "lineage" | "delegatedFrom" | "archivedAt"
-  >[],
+  >,
+>(
+  ref: ScopedThreadRef,
+  threads: readonly T[],
+  isListed: (thread: T) => boolean = () => false,
 ): ScopedThreadRef {
   const findThread = (target: ScopedThreadRef) =>
     threads.find(
@@ -136,6 +140,7 @@ export function resolveListedAncestorThreadRef(
   let current = ref;
   let thread = findThread(current);
   while (thread !== undefined) {
+    if (isListed(thread)) return current;
     let parent: ScopedThreadRef;
     if (!isListedThreadLineage(thread.lineage)) {
       if (thread.lineage.parentThreadId === null) return ref;

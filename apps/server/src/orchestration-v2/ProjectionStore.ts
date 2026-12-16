@@ -119,8 +119,11 @@ import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import {
+  isOfficeAgentThread,
   OFFICE_ASSIGNMENT_MIN_LENGTH,
   officeAssignmentExcerpt,
+  officeReportExcerpt,
+  parseOfficeTitle,
   officeShowsAssignment,
 } from "@t3tools/shared/officeIdentity";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
@@ -686,6 +689,8 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
+  /** A subagent that works in the office, so clients list it even when idle. */
+  readonly isOfficeAgent: boolean;
 }
 
 /** What thread listings filter and order an active thread by, without building its shell. */
@@ -1608,6 +1613,7 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly latest_assignment_text: string | null;
+  readonly latest_report_json: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -1674,6 +1680,11 @@ const shellIndexLineage = (row: {
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
 });
 
+const decodeLatestReport = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({ text: Schema.String, updatedAt: Schema.DateTimeUtcFromString }),
+  ),
+);
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
@@ -2187,6 +2198,22 @@ const officeAssignment = (title: string, message: string | null) => {
   return assignment === null ? {} : { officeAssignment: assignment };
 };
 
+// What waits on the user tends to close a report, so it needs more of the message than its start.
+const OFFICE_REPORT_SOURCE_LENGTH = 8000;
+
+const officeReport = (
+  title: string,
+  message: { readonly text: string; readonly updatedAt: DateTime.Utc } | null,
+) => {
+  const report =
+    message === null || parseOfficeTitle(title) === null
+      ? null
+      : officeReportExcerpt(message.text.slice(0, OFFICE_REPORT_SOURCE_LENGTH));
+  return message === null || report === null
+    ? {}
+    : { officeReport: { ...report, at: message.updatedAt } };
+};
+
 /**
  * A secret card is answered while its agent waits in the run. A link card's
  * agent asked without waiting, so the card waits on the user after its run,
@@ -2405,6 +2432,18 @@ export function threadShellFromProjection(
           message.text.length >= OFFICE_ASSIGNMENT_MIN_LENGTH,
       )?.text ?? null,
     ),
+    ...officeReport(
+      projection.thread.title,
+      projection.messages
+        .filter(
+          (message) =>
+            message.role === "assistant" && !message.streaming && message.text.trim() !== "",
+        )
+        .toSorted(
+          (left, right) =>
+            DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
+        )[0] ?? null,
+    ),
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
@@ -2602,6 +2641,7 @@ type ShellThreadState = {
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly latestAssignmentText: string | null;
+  readonly latestReport: { readonly text: string; readonly updatedAt: DateTime.Utc } | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
@@ -2699,6 +2739,7 @@ function shellFromState(input: {
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     ...officeAssignment(input.state.thread.title, input.state.latestAssignmentText),
+    ...officeReport(input.state.thread.title, input.state.latestReport),
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
@@ -11510,6 +11551,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) END AS latest_assignment_text,
+              CASE WHEN json_extract(t.payload_json, '$.title') LIKE '% - %' THEN (
+                SELECT json_object(
+                  'text', substr(json_extract(message.payload_json, '$.text'), 1, ${OFFICE_REPORT_SOURCE_LENGTH}),
+                  'updatedAt', message.updated_at
+                )
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant'
+                  AND message.streaming = 0
+                  AND ${trimmedMessageText("message")} <> ''
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) END AS latest_report_json,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -12299,6 +12353,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
           latestAssignmentText: row.latest_assignment_text,
+          latestReport:
+            row.latest_report_json === null ? null : decodeLatestReport(row.latest_report_json),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,
@@ -12797,6 +12853,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
+        readonly subagent_title: string | null;
+        readonly subagent_office: string | null;
       }>`
         SELECT
           t.thread_id,
@@ -12824,7 +12882,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE subagent.origin = 'app_owned'
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
-          ) AS has_remote_tasks
+          ) AS has_remote_tasks,
+          -- Outside the index, so only subagents read their row.
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
+            THEN t.title END AS subagent_title,
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
+            THEN t.payload_json -> '$.office' END AS subagent_office
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
@@ -12853,6 +12916,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
+        isOfficeAgent:
+          row.subagent_title !== null &&
+          (row.subagent_office === null
+            ? isOfficeAgentThread({ title: row.subagent_title })
+            : row.subagent_office !== "null"),
       }));
     }, Effect.mapError(shellSnapshotReadError));
 

@@ -222,6 +222,11 @@ export interface EnvironmentThreadShell {
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
   readonly officeAssignment?: string;
+  readonly officeReport?: {
+    readonly text: string;
+    readonly needsUser: ReadonlyArray<string>;
+    readonly at: string;
+  };
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
@@ -411,6 +416,14 @@ export function presentThreadShell(
       ? {}
       : { latestUserAuthoredMessageAt: nullableIso(thread.latestUserAuthoredMessageAt) }),
     ...(thread.officeAssignment === undefined ? {} : { officeAssignment: thread.officeAssignment }),
+    ...(thread.officeReport === undefined
+      ? {}
+      : {
+          officeReport: {
+            ...thread.officeReport,
+            at: iso(thread.officeReport.at),
+          },
+        }),
     hasPendingApprovals:
       thread.pendingRuntimeRequest !== null &&
       thread.pendingRuntimeRequest.kind !== "user_input" &&

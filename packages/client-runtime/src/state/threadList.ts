@@ -47,6 +47,8 @@ export interface FilterVisibleThreadListOptions {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
+  /** Threads the list shows as rows of their own even when a parent would show them. */
+  readonly listedKeys?: ReadonlySet<string> | undefined;
 }
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
@@ -96,16 +98,19 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   options: FilterVisibleThreadListOptions = {},
 ): T[] {
   const delegatedUnderParent = options.delegatedUnderParent ?? EMPTY_KEYS;
+  const listedKeys = options.listedKeys ?? EMPTY_KEYS;
   const environmentId = options.environmentId ?? null;
   const scopedProjectKeys = options.scopedProjectKeys ?? null;
   const listed = threads.filter(
     (thread) =>
       thread.archivedAt === null &&
-      !isShownUnderParent(
+      (!isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,
         delegatedUnderParent,
-      ) &&
+      ) ||
+        (listedKeys.size > 0 &&
+          listedKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))))) &&
       (environmentId === null || thread.environmentId === environmentId) &&
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
@@ -176,6 +181,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
+  readonly listedKeys?: ReadonlySet<string> | undefined;
   readonly snoozeEnvironmentIds?: EnvironmentLookup | undefined;
   readonly settlementEnvironmentIds?: EnvironmentLookup | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
@@ -212,6 +218,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     environmentId: input.environmentId,
     scopedProjectKeys: input.scopedProjectKeys,
     delegatedUnderParent: input.delegatedUnderParent,
+    listedKeys: input.listedKeys,
   });
   const workingShelfEnabled = input.workingShelfEnabled === true;
   const checkWorking = input.isWorking ?? isThreadWorking;

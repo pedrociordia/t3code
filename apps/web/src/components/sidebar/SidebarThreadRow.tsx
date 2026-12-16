@@ -737,7 +737,7 @@ export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
-  /** Shows the time without the word, where a heading already says it. */
+  /** Shows the time without the word, where a heading says it or the word would crowd out the name. */
   timeOnly?: boolean;
 }) {
   const { topStatus, status, thread } = props;
@@ -1550,7 +1550,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       topStatus={topStatus}
       status={status}
       thread={thread}
-      timeOnly={office?.kind === "agent" && props.section === "working" && status === "working"}
+      timeOnly={office?.kind === "agent" && status === "working"}
     />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {

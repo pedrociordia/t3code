@@ -8,6 +8,7 @@ import {
   officeDepartmentIdFrom,
   officeDepartmentProblem,
   officeLeaveTitle,
+  officeReportExcerpt,
   parseOfficeTitle,
   planOfficeSeat,
   resolveOfficeSeat,
@@ -62,6 +63,54 @@ describe("officeAssignmentExcerpt", () => {
     const long = officeAssignmentExcerpt("word ".repeat(80));
     expect(long).toMatch(/word…$/);
     expect(long!.length).toBeLessThanOrEqual(OFFICE_ASSIGNMENT_MAX_LENGTH);
+  });
+});
+
+describe("officeReportExcerpt", () => {
+  it("says what the member did and what it needs from the user", () => {
+    const report = [
+      "**Estado:** el contrato está listo para firmar.",
+      "",
+      "**Lo que espera de Ana:**",
+      "- **Firma:** el anexo [2](https://example.com).",
+      "1. Elegir la fecha",
+      "",
+      "**Espera de Acme:**",
+      "- Su sello",
+    ].join("\n");
+    expect(officeReportExcerpt(report)).toEqual({
+      text: "el contrato está listo para firmar.",
+      needsUser: ["Firma: el anexo 2.", "Elegir la fecha"],
+    });
+  });
+
+  it("reads the asks from a label, with their own list or on its line", () => {
+    const report = [
+      "Two agents are done.",
+      "- **Te toca a ti:** el visto bueno",
+      "  - Contrato:",
+      "    - la fecha",
+      "    - el importe",
+      "- **En marcha:** el resto",
+    ].join("\n");
+    expect(officeReportExcerpt(report)).toEqual({
+      text: "Two agents are done.",
+      needsUser: ["Contrato: la fecha", "el importe"],
+    });
+    expect(officeReportExcerpt("Done.\n**Waiting on you:** sign it")?.needsUser).toEqual([
+      "sign it",
+    ]);
+    expect(
+      officeReportExcerpt("Done.\n**Te toca a ti** (dos)\n| n | a |\n|---|---|\n| 1 | pay it |")
+        ?.needsUser,
+    ).toEqual(["pay it"]);
+  });
+
+  it.each([
+    ["### Waiting on you\n- Nothing.\n\n### Done\n- Shipped it", "Shipped it"],
+    ["Still reading the repo.", "Still reading the repo."],
+  ])("finds nothing to ask in %j", (message, text) => {
+    expect(officeReportExcerpt(message)).toEqual({ text, needsUser: [] });
   });
 });
 

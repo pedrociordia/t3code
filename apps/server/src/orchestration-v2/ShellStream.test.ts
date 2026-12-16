@@ -178,6 +178,7 @@ describe("omitIdleSubagentShells", () => {
   ) =>
     shellFixture({
       id: ThreadId.make(id),
+      title: id,
       lineage: {
         parentThreadId: parent === null ? null : ThreadId.make(parent),
         relationshipToParent: parent === null ? null : "subagent",
@@ -445,7 +446,7 @@ describe("omitOlderSettledShells", () => {
   });
 
   it.effect(
-    "keeps older settled threads and idle subagents that host remote tasks when trimming",
+    "keeps office agents, and the older settled threads and idle subagents that host remote tasks, when trimming",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -472,8 +473,13 @@ describe("omitOlderSettledShells", () => {
           settledOverride: null,
           settledAt: null,
         });
+        const officeAgent = {
+          ...idleChild,
+          id: ThreadId.make("office-agent"),
+          title: "Raichu 2 - Panel",
+        };
         const old = row("old", 30);
-        const all = [...newest, old, remoteParent, remoteChildParent, idleChild];
+        const all = [...newest, old, remoteParent, remoteChildParent, idleChild, officeAgent];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -483,6 +489,7 @@ describe("omitOlderSettledShells", () => {
               snoozedUntil: null,
               mayBeLive: false,
               hasRemoteTasks: thread.id.startsWith("remote-"),
+              isOfficeAgent: thread.id === "office-agent",
             })),
           ),
           readThreads: (threadIds) =>
@@ -502,6 +509,7 @@ describe("omitOlderSettledShells", () => {
           ...newest.map((thread) => thread.id),
           "remote-parent",
           "remote-child-parent",
+          "office-agent",
         ]);
         expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 2 }]);
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),

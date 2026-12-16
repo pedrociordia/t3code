@@ -522,7 +522,7 @@ export const GROVE_THEME: ThemeDefinition = {
 
 export const POKEDEX_THEME: ThemeDefinition = {
   id: "pokedex",
-  label: "Pokédex",
+  label: "PolarDex",
   appearance: "light",
   colors: {
     canvas: "oklch(0.985 0.004 95)",

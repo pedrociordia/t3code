@@ -2702,6 +2702,15 @@ export const OrchestrationV2LatestVisibleMessageSummary = Schema.Struct({
 export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
+/** What an office member last said, cut to what a row can show. */
+export const OrchestrationV2OfficeReport = Schema.Struct({
+  text: Schema.String,
+  /** What it listed as waiting on the user. */
+  needsUser: Schema.Array(Schema.String),
+  at: Schema.DateTimeUtc,
+});
+export type OrchestrationV2OfficeReport = typeof OrchestrationV2OfficeReport.Type;
+
 export const OrchestrationV2ThreadShell = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -2755,6 +2764,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** The start of what an office trainer or director was last asked. Absent on every other thread. */
   officeAssignment: Schema.optional(Schema.String),
+  /** The last thing an office member said. Absent on every other thread. */
+  officeReport: Schema.optional(OrchestrationV2OfficeReport),
   hasActionableProposedPlan: Schema.Boolean,
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2852,6 +2863,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
   officeAssignment: OrchestrationV2ThreadShell.fields.officeAssignment,
+  officeReport: OrchestrationV2ThreadShell.fields.officeReport,
   hasActionableProposedPlan: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.hasActionableProposedPlan,
   ),
