@@ -1,6 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OfficeDepartment } from "@t3tools/contracts";
-import { type OfficeIdentity, officeRoster } from "@t3tools/shared/officeIdentity";
+import type { OfficeDepartment, OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import {
+  OFFICE_ASSIGNMENT_MIN_LENGTH,
+  officeAssignmentText,
+  type OfficeIdentity,
+  officeRoster,
+} from "@t3tools/shared/officeIdentity";
 
 import { officeIdentityOfThread, officeThreads } from "../../lib/office";
 import { officeStanding, timeOf } from "./officePage.logic";
@@ -21,6 +26,17 @@ export interface DirectorPanelData {
   readonly asks: ReadonlyArray<DirectorPanelRow & { readonly asks: ReadonlyArray<string> }>;
   readonly doing: ReadonlyArray<DirectorPanelRow>;
   readonly done: ReadonlyArray<DirectorPanelRow>;
+  /** How each staffed department is doing. Only the trainer answers for more than one. */
+  readonly departments: ReadonlyArray<DirectorPanelDepartment>;
+}
+
+export interface DirectorPanelDepartment {
+  readonly department: OfficeDepartment;
+  readonly director: DirectorPanelMember | null;
+  readonly people: number;
+  readonly asking: number;
+  readonly doing: ReadonlyArray<DirectorPanelRow>;
+  readonly done: ReadonlyArray<DirectorPanelRow>;
 }
 
 const newestFirst = (left: DirectorPanelRow, right: DirectorPanelRow) =>
@@ -30,21 +46,28 @@ const titleOrder = new Intl.Collator(undefined, { numeric: true });
 const byTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
   titleOrder.compare(left.title, right.title);
 
-/** A director answers for their department, and the trainer for the whole office. */
-function teamOf(
+/** The rooms a thread answers for: a director's own, or every one for the trainer. */
+function roomsOf(
   thread: EnvironmentThreadShell,
   threads: ReadonlyArray<EnvironmentThreadShell>,
   departments: ReadonlyArray<OfficeDepartment>,
-): ReadonlyArray<EnvironmentThreadShell> {
+) {
   const { leads, rooms } = officeRoster(officeThreads(threads, thread.environmentId), departments);
-  if (leads.some(({ id }) => id === thread.id)) {
-    return rooms.flatMap(({ directors, workers }) => [...directors, ...workers.toSorted(byTitle)]);
-  }
-  return (
-    rooms
-      .find(({ directors }) => directors.some(({ id }) => id === thread.id))
-      ?.workers.toSorted(byTitle) ?? []
-  );
+  const leading = leads.some(({ id }) => id === thread.id);
+  return {
+    leading,
+    rooms: rooms.flatMap(({ department, directors, workers }) =>
+      leading || directors.some(({ id }) => id === thread.id)
+        ? [
+            {
+              department,
+              directors,
+              people: [...(leading ? directors : []), ...workers.toSorted(byTitle)],
+            },
+          ]
+        : [],
+    ),
+  };
 }
 
 /** What a director's team waits on, does and last finished, from what each one last reported. */
@@ -53,7 +76,8 @@ export function directorPanelData(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   departments: ReadonlyArray<OfficeDepartment>,
 ): DirectorPanelData {
-  const members = [thread, ...teamOf(thread, threads, departments)].flatMap((member) => {
+  const { leading, rooms } = roomsOf(thread, threads, departments);
+  const members = [thread, ...rooms.flatMap(({ people }) => people)].flatMap((member) => {
     const identity = officeIdentityOfThread(member, departments);
     return identity === null ? [] : [{ thread: member, identity }];
   });
@@ -78,10 +102,48 @@ export function directorPanelData(
       done.push({ ...member, text: officeReport.text, at: officeReport.at });
     }
   }
+  asks.sort(newestFirst);
+  doing.sort(newestFirst);
+  done.sort(newestFirst);
   return {
     members,
-    asks: asks.sort(newestFirst),
-    doing: doing.sort(newestFirst),
-    done: done.sort(newestFirst),
+    asks,
+    doing,
+    done,
+    departments: leading
+      ? rooms.flatMap(({ department, directors, people }) => {
+          if (people.length === 0) return [];
+          const ids = new Set(people.map(({ id }) => id));
+          const here = (row: DirectorPanelMember) => ids.has(row.thread.id);
+          return [
+            {
+              department,
+              director: members.find((member) => member.thread.id === directors[0]?.id) ?? null,
+              people: people.length,
+              asking: asks.filter(here).length,
+              doing: doing.filter(here),
+              done: done.filter(here),
+            },
+          ];
+        })
+      : [],
+  };
+}
+
+/** What a member was last asked and last answered, in full. The shell only carries their start. */
+export function memberStory(messages: ReadonlyArray<OrchestrationV2ConversationMessage>) {
+  const assignment = messages.findLast(
+    ({ role, text, creationSource, idleCompaction }) =>
+      role === "user" &&
+      creationSource !== "server" &&
+      idleCompaction === undefined &&
+      text.trim().length >= OFFICE_ASSIGNMENT_MIN_LENGTH,
+  );
+  const report = messages.findLast(
+    ({ role, text, streaming }) => role === "assistant" && !streaming && text.trim() !== "",
+  );
+  return {
+    assignment: assignment === undefined ? null : officeAssignmentText(assignment.text),
+    report: report?.text ?? null,
   };
 }

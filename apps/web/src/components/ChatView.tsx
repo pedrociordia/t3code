@@ -360,6 +360,7 @@ import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { DirectorPanel } from "./office/DirectorPanel";
+import type { MemberDetailsSubject } from "./office/MemberDetails";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -870,6 +871,23 @@ export default function ChatView(props: ChatViewProps) {
     }
     return accepted;
   });
+  const citeOfficeMemberStable = useStableCallback(
+    ({ member: { thread }, quote }: MemberDetailsSubject) => {
+      const cited = composerRef.current?.citeThread({
+        // The chat's own thread needs no link to itself, so only what it said is quoted.
+        thread: thread.id === threadId ? null : scopeThreadRef(thread.environmentId, thread.id),
+        title: thread.title,
+        quote,
+      });
+      if (!cited) {
+        toastManager.add({
+          type: "warning",
+          title: gt`The composer is not ready`,
+          description: gt`Try replying after the connection or pending input is resolved.`,
+        });
+      }
+    },
+  );
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);
   const [optimisticBlobPreviews] = useState(createOptimisticBlobPreviews);
   const [heldOptimisticUserMessages, setHeldOptimisticUserMessages] = useState(() =>
@@ -4153,6 +4171,7 @@ export default function ChatView(props: ChatViewProps) {
                   departments={officeDepartments}
                   fills={directorPanelFills}
                   bottomInset={composerReservedHeight}
+                  onCite={citeOfficeMemberStable}
                 />
               )}
               <WorkspaceMutationIdContext value={workspaceMutationId}>

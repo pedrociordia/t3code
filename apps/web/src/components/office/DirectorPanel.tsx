@@ -1,31 +1,34 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OfficeDepartment } from "@t3tools/contracts";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
-import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, InfoIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShells } from "../../state/entities";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { RelativeTime } from "../RelativeTime";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { OfficeAvatar, OfficeFigure } from "../sidebar/OfficeAvatar";
 import { PokedexLensGlass, PokedexLights } from "../sidebar/PokedexCasing";
 import { resolveSidebarThreadStatus } from "../sidebar/SidebarThreadRow";
+import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   directorPanelData,
+  type DirectorPanelDepartment,
   type DirectorPanelMember,
   type DirectorPanelRow,
 } from "./directorPanel.logic";
+import { MemberDetails, type MemberDetailsSubject } from "./MemberDetails";
+import { memberName, memberWork } from "./officeMember";
 import { officeThreadRef } from "./officePage.logic";
 
 const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
+const DEPARTMENT_DOING_MAX = 2;
 
 const screenClassName =
   "min-w-0 rounded-md border-2 border-pokedex-shade bg-office-glass text-office-phosphor";
@@ -33,51 +36,101 @@ const rowClassName = "flex w-full min-w-0 gap-2.5 rounded-sm px-2 py-2 text-left
 const pressableClassName =
   "cursor-pointer hover:bg-office-phosphor/12 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-office-phosphor";
 
-const memberName = (identity: OfficeIdentity) =>
-  identity.kind === "agent" && identity.number !== null
-    ? `${identity.name} ${identity.number}`
-    : identity.name;
+const DETAILS_DELAY_MS = 350;
 
-/** One member's line. It opens their thread, unless that is the one on screen. */
-function MemberRow(props: {
-  readonly row: DirectorPanelRow;
-  readonly here: boolean;
+interface PanelActions {
+  readonly details: ReturnType<typeof PopoverCreateHandle<MemberDetailsSubject>>;
+  readonly onCite: (subject: MemberDetailsSubject) => void;
+}
+const PanelActionsContext = createContext<PanelActions | null>(null);
+
+/**
+ * Something on the panel the user can answer: pressing it quotes it in the chat below, and
+ * resting on it explains it. Touch and the keyboard get a button of their own for the second.
+ */
+function Citable(props: {
+  readonly subject: MemberDetailsSubject;
+  readonly label?: string;
+  readonly className?: string;
   readonly children: ReactNode;
 }) {
-  const { identity, thread, at } = props.row;
-  const about =
-    identity.kind === "agent"
-      ? [identity.task, identity.customer].filter(Boolean).join(" · ")
-      : identity.kind === "director"
-        ? identity.department
-        : identity.role;
-  const content = (
-    <>
-      <OfficeAvatar identity={identity} size={28} className="bg-white/12" />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2 font-mono text-xs">
-          <span className="shrink-0 font-semibold">{memberName(identity)}</span>
-          <span className="min-w-0 flex-1 truncate opacity-75">{about}</span>
-          {at === null ? null : (
-            <span className="shrink-0 tabular-nums opacity-75">
-              <RelativeTime timestamp={at} />
-            </span>
-          )}
-        </span>
+  const gt = useGT();
+  const actions = use(PanelActionsContext);
+  if (actions === null) return null;
+  const { subject } = props;
+  return (
+    <div className="relative flex min-w-0 items-stretch">
+      <PopoverTrigger
+        handle={actions.details}
+        payload={subject}
+        openOnHover
+        delay={DETAILS_DELAY_MS}
+        data-cites=""
+        aria-label={props.label}
+        aria-haspopup={undefined}
+        aria-expanded={undefined}
+        aria-controls={undefined}
+        render={
+          <button type="button" className={cn(rowClassName, pressableClassName, props.className)} />
+        }
+        onClick={() => {
+          actions.details.close();
+          actions.onCite(subject);
+        }}
+      >
         {props.children}
-      </span>
-    </>
+      </PopoverTrigger>
+      <PopoverTrigger
+        handle={actions.details}
+        payload={subject}
+        aria-label={gt`About ${{ name: memberName(subject.member.identity) }}`}
+        render={
+          <button
+            type="button"
+            className={cn(
+              "flex w-8 shrink-0 items-center justify-center rounded-sm outline-hidden any-pointer-coarse:min-h-11 any-pointer-coarse:w-11",
+              "not-any-pointer-coarse:pointer-events-none not-any-pointer-coarse:absolute not-any-pointer-coarse:inset-y-0 not-any-pointer-coarse:right-0 not-any-pointer-coarse:bg-office-glass not-any-pointer-coarse:not-focus-visible:opacity-0",
+              pressableClassName,
+            )}
+          />
+        }
+      >
+        <InfoIcon aria-hidden className="size-4" />
+      </PopoverTrigger>
+    </div>
   );
-  return props.here ? (
-    <div className={rowClassName}>{content}</div>
-  ) : (
-    <Link
-      to="/$environmentId/$threadId"
-      params={buildThreadRouteParams(officeThreadRef(thread).scoped)}
-      className={cn(rowClassName, pressableClassName)}
-    >
-      {content}
-    </Link>
+}
+
+function MemberLine({ row }: { readonly row: DirectorPanelRow }) {
+  const { identity, at } = row;
+  return (
+    <span className="flex items-baseline gap-2 font-mono text-xs">
+      <span className="shrink-0 font-semibold">{memberName(identity)}</span>
+      <span className="min-w-0 flex-1 truncate opacity-75">{memberWork(identity)}</span>
+      {at === null ? null : (
+        <span className="shrink-0 tabular-nums opacity-75">
+          <RelativeTime timestamp={at} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One member's line, with what they do or last said. */
+function MemberRow({ row }: { readonly row: DirectorPanelRow }) {
+  const { text } = row;
+  return (
+    <Citable subject={{ member: row, quote: text }}>
+      <OfficeAvatar identity={row.identity} size={28} className="bg-white/12" />
+      <span className="min-w-0 flex-1">
+        <MemberLine row={row} />
+        {text === null ? null : (
+          <span className={reportClassName} dir="auto">
+            {text}
+          </span>
+        )}
+      </span>
+    </Citable>
   );
 }
 
@@ -86,7 +139,6 @@ function Screen<Row extends DirectorPanelRow>(props: {
   readonly tone: string;
   readonly rows: ReadonlyArray<Row>;
   readonly empty: string;
-  readonly hereId: string;
   readonly className?: string;
   readonly children: (row: Row) => ReactNode;
 }) {
@@ -106,11 +158,7 @@ function Screen<Row extends DirectorPanelRow>(props: {
       ) : (
         <ul>
           {rows.map((row) => (
-            <li key={row.thread.id}>
-              <MemberRow row={row} here={row.thread.id === props.hereId}>
-                {props.children(row)}
-              </MemberRow>
-            </li>
+            <li key={row.thread.id}>{props.children(row)}</li>
           ))}
         </ul>
       )}
@@ -132,9 +180,10 @@ function Screen<Row extends DirectorPanelRow>(props: {
 
 const reportClassName = "mt-0.5 line-clamp-3 text-pretty text-sm text-white/90";
 
-function AskBody({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArray<string> } }) {
+/** Who waits on the user, then each thing they ask, which is answered on its own. */
+function AskRow({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArray<string> } }) {
   const gt = useGT();
-  const { thread, asks, text } = row;
+  const { thread, identity, asks, text } = row;
   const lastVisitedAt = useUiStateStore(
     (state) => state.threadLastVisitedAtById[officeThreadRef(thread).key],
   );
@@ -146,28 +195,40 @@ function AskBody({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArr
   );
   return (
     <>
-      {asks.length > 0 ? (
-        <ul className="mt-1 space-y-1 text-sm text-white/90">
-          {asks.map((ask) => (
-            <li key={ask} className="flex gap-2">
-              <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-office-brass" />
-              <span className="min-w-0 text-pretty" dir="auto">
-                {ask}
+      <Citable subject={{ member: row, quote: asks.length > 0 ? null : text }}>
+        <OfficeAvatar identity={identity} size={28} className="bg-white/12" />
+        <span className={cn("min-w-0 flex-1", asks.length > 0 && "self-center")}>
+          <MemberLine row={row} />
+          {asks.length > 0 ? null : (
+            <>
+              <span className="mt-0.5 block font-medium text-office-brass text-sm">
+                {topStatus?.label ?? gt`Stopped before finishing`}
               </span>
+              {text === null ? null : (
+                <span className={reportClassName} dir="auto">
+                  {text}
+                </span>
+              )}
+            </>
+          )}
+        </span>
+      </Citable>
+      {asks.length === 0 ? null : (
+        <ul className="pb-1 pl-8">
+          {asks.map((ask) => (
+            <li key={ask}>
+              <Citable
+                subject={{ member: row, quote: ask }}
+                className="gap-2 py-1 text-sm text-white/90 any-pointer-coarse:min-h-11"
+              >
+                <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-office-brass" />
+                <span className="min-w-0 text-pretty" dir="auto">
+                  {ask}
+                </span>
+              </Citable>
             </li>
           ))}
         </ul>
-      ) : (
-        <>
-          <span className="mt-0.5 block font-medium text-office-brass text-sm">
-            {topStatus?.label ?? gt`Stopped before finishing`}
-          </span>
-          {text === null ? null : (
-            <span className={reportClassName} dir="auto">
-              {text}
-            </span>
-          )}
-        </>
       )}
     </>
   );
@@ -181,19 +242,16 @@ function Party(props: {
   const gt = useGT();
   return (
     <ul aria-label={gt`Team`} className="flex flex-wrap gap-1">
-      {props.members.map(({ thread, identity }) => {
+      {props.members.map((member) => {
+        const { thread, identity } = member;
         const { tone, label } = props.toneOf(thread);
         const name = memberName(identity);
         return (
           <li key={thread.id}>
-            <Link
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(officeThreadRef(thread).scoped)}
-              aria-label={`${name}: ${label}`}
-              className={cn(
-                "relative flex min-h-11 items-center gap-1.5 rounded-sm px-1.5 font-mono text-xs outline-hidden",
-                pressableClassName,
-              )}
+            <Citable
+              subject={{ member, quote: null }}
+              label={`${name}: ${label}`}
+              className="min-h-11 items-center gap-1.5 px-1.5 py-0 font-mono text-xs"
             >
               <span className="relative">
                 <OfficeAvatar identity={identity} size={28} className="bg-white/12" />
@@ -206,7 +264,7 @@ function Party(props: {
                 />
               </span>
               {name}
-            </Link>
+            </Citable>
           </li>
         );
       })}
@@ -214,9 +272,101 @@ function Party(props: {
   );
 }
 
+/** One line of a department's card: who, and what they do or last said. */
+function DepartmentLine(props: { readonly row: DirectorPanelRow; readonly busy: boolean }) {
+  const gt = useGT();
+  const { identity, text, at } = props.row;
+  return (
+    <Citable
+      subject={{ member: props.row, quote: text }}
+      className="min-h-7 items-center gap-2 py-1 text-xs any-pointer-coarse:min-h-11"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 shrink-0 rounded-full",
+          props.busy ? "bg-pokedex-yellow" : "bg-pokedex-green",
+        )}
+      />
+      <span className="sr-only">{props.busy ? gt`Doing now` : gt`Done lately`}</span>
+      <span className="shrink-0 font-mono font-semibold">{memberName(identity)}</span>
+      <span className="min-w-0 flex-1 truncate text-white/90" dir="auto">
+        {text ?? memberWork(identity)}
+      </span>
+      {at === null ? null : (
+        <span className="shrink-0 font-mono tabular-nums opacity-75">
+          <RelativeTime timestamp={at} />
+        </span>
+      )}
+    </Citable>
+  );
+}
+
+/** How one department is doing, for whoever answers for all of them. */
+function DepartmentCard(props: DirectorPanelDepartment) {
+  const gt = useGT();
+  const { department, director, people, asking, doing, done } = props;
+  const busy = doing.slice(0, DEPARTMENT_DOING_MAX);
+  const counts = [
+    { key: "people", value: gt`${{ count: people }} on the team`, className: "opacity-75" },
+    ...(doing.length > 0
+      ? [{ key: "doing", value: gt`${{ count: doing.length }} working`, className: "" }]
+      : []),
+    ...(asking > 0
+      ? [
+          {
+            key: "asking",
+            value: gt`${{ count: asking }} waiting for you`,
+            className: "font-semibold text-office-brass",
+          },
+        ]
+      : []),
+  ];
+  const heading = (
+    <>
+      {director === null ? (
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center text-xl">
+          {department.emoji}
+        </span>
+      ) : (
+        <OfficeAvatar identity={director.identity} size={36} className="bg-white/12" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-sm text-white">{department.name}</span>
+        <span className="flex flex-wrap gap-x-2.5 text-xs tabular-nums">
+          {counts.map(({ key, value, className }) => (
+            <span key={key} className={className}>
+              {value}
+            </span>
+          ))}
+        </span>
+      </span>
+    </>
+  );
+  const headingClassName = "min-h-11 items-center py-1";
+  return (
+    <li className={cn(screenClassName, "p-1 @2xl:last:odd:col-span-2")}>
+      {director === null ? (
+        <div className={cn(rowClassName, headingClassName)}>{heading}</div>
+      ) : (
+        <Citable subject={{ member: director, quote: null }} className={headingClassName}>
+          {heading}
+        </Citable>
+      )}
+      {busy.map((row) => (
+        <DepartmentLine key={row.thread.id} row={row} busy />
+      ))}
+      {done.slice(0, 1).map((row) => (
+        <DepartmentLine key={row.thread.id} row={row} busy={false} />
+      ))}
+    </li>
+  );
+}
+
 /**
  * What a director answers for, on an open Pokédex above their chat: what waits on the user, what
- * the team does now and what it last finished. `fills` takes the place of an empty conversation.
+ * the team does now and what it last finished. The trainer gets that department by department.
+ * `fills` takes the place of an empty conversation.
  */
 export function DirectorPanel(props: {
   readonly thread: EnvironmentThreadShell;
@@ -224,13 +374,20 @@ export function DirectorPanel(props: {
   readonly departments: ReadonlyArray<OfficeDepartment>;
   readonly fills: boolean;
   readonly bottomInset: number;
+  /** Puts what the user pressed in the chat's composer, ready for their answer. */
+  readonly onCite: (subject: MemberDetailsSubject) => void;
 }) {
-  const { thread, identity, fills } = props;
+  const { thread, identity, fills, onCite } = props;
   const gt = useGT();
+  const [details] = useState(() => PopoverCreateHandle<MemberDetailsSubject>());
   const threads = useQuietThreadShells();
   const [kept, setKept] = useLocalStorage(OPEN_STORAGE_KEY, true, Schema.Boolean);
   const open = fills || kept;
-  const { members, asks, doing, done } = directorPanelData(thread, threads, props.departments);
+  const { members, asks, doing, done, departments } = directorPanelData(
+    thread,
+    threads,
+    props.departments,
+  );
   const team = members.slice(1);
   const asking = new Set(asks.map((row) => row.thread.id));
   const busy = new Set(doing.map((row) => row.thread.id));
@@ -273,146 +430,176 @@ export function DirectorPanel(props: {
     </>
   );
   return (
-    <div
-      className={cn(
-        "chat-composer-lane scrollbar-gutter-both w-full",
-        fills
-          ? "absolute inset-0 z-10 overflow-y-auto pt-4"
-          : "flex max-h-[55%] min-h-0 shrink-0 flex-col pt-3 max-sm:max-h-[45%]",
-      )}
-      style={fills ? { paddingBottom: props.bottomInset + 16 } : undefined}
-    >
-      <section
-        aria-label={gt`${{ name: identity.name }}'s panel`}
-        className="@container mx-auto flex min-h-0 w-full max-w-(--chat-content-max-width) flex-col rounded-xl border-pokedex-shade border-b-4 bg-pokedex-shell p-2.5"
-      >
-        {fills ? (
-          <div className="flex min-h-9 items-center gap-2.5 pb-2">{lid}</div>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={
-              open
-                ? gt`Fold ${{ name: identity.name }}'s panel`
-                : gt`Unfold ${{ name: identity.name }}'s panel`
-            }
-            className={cn(
-              "flex min-h-9 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white any-pointer-coarse:min-h-11",
-              open && "pb-2",
-            )}
-            onClick={() => setKept(!open)}
-          >
-            {lid}
-            <ChevronDownIcon
-              aria-hidden
-              className={cn("size-4 shrink-0 text-white", open && "rotate-180")}
-            />
-          </button>
+    <PanelActionsContext value={{ details, onCite }}>
+      <div
+        className={cn(
+          "chat-composer-lane scrollbar-gutter-both w-full",
+          fills
+            ? "absolute inset-0 z-10 overflow-y-auto pt-4"
+            : "flex max-h-[55%] min-h-0 shrink-0 flex-col pt-3 max-sm:max-h-[45%]",
         )}
-        {open ? (
-          <div
-            className={cn(
-              "grid min-h-0 gap-2 @2xl:grid-cols-2",
-              !fills && "overflow-y-auto overscroll-contain rounded-md",
-            )}
-          >
-            <header
+        style={fills ? { paddingBottom: props.bottomInset + 16 } : undefined}
+      >
+        <section
+          aria-label={gt`${{ name: identity.name }}'s panel`}
+          className="@container mx-auto flex min-h-0 w-full max-w-(--chat-content-max-width) flex-col rounded-xl border-pokedex-shade border-b-4 bg-pokedex-shell p-2.5"
+        >
+          {fills ? (
+            <div className="flex min-h-9 items-center gap-2.5 pb-2">{lid}</div>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={
+                open
+                  ? gt`Fold ${{ name: identity.name }}'s panel`
+                  : gt`Unfold ${{ name: identity.name }}'s panel`
+              }
               className={cn(
-                screenClassName,
-                "flex flex-wrap items-center gap-x-4 gap-y-2 p-3 @2xl:col-span-2",
+                "flex min-h-9 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white any-pointer-coarse:min-h-11",
+                open && "pb-2",
+              )}
+              onClick={() => setKept(!open)}
+            >
+              {lid}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-4 shrink-0 text-white", open && "rotate-180")}
+              />
+            </button>
+          )}
+          {open ? (
+            <div
+              className={cn(
+                "grid min-h-0 gap-2 @2xl:grid-cols-2",
+                !fills && "overflow-y-auto overscroll-contain rounded-md",
               )}
             >
-              <span className={cn("rounded-md bg-white/10", !fills && "@max-2xl:hidden")}>
-                <OfficeFigure identity={identity} />
-              </span>
-              <div className="min-w-32 flex-1">
-                {identity.kind === "director" ? (
-                  <p className="font-mono text-xs opacity-75">
-                    {gt({ context: "Pokédex number of a species" })`No. ${{
-                      number: String(identity.species + 1).padStart(3, "0"),
-                    }}`}
-                  </p>
-                ) : null}
-                <h2 className="truncate font-semibold text-white text-xl">{identity.name}</h2>
-                <p className="truncate text-sm">{place}</p>
-              </div>
-              <dl className="grid grid-cols-4 gap-x-4 text-center max-sm:w-full">
-                {readouts.map(({ key, value, label, className }) => (
-                  <div key={key} className={cn("flex flex-col-reverse justify-end", className)}>
-                    <dt className="text-xs">{label}</dt>
-                    <dd className="font-mono font-semibold text-2xl tabular-nums">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {team.length === 0 ? (
-                <p className="w-full text-sm opacity-75">
-                  <T>
-                    Nobody on the team yet. Ask below for something, and whoever starts shows up
-                    here.
-                  </T>
-                </p>
-              ) : (
-                <div
+              <header
+                className={cn(
+                  screenClassName,
+                  "flex flex-wrap items-center gap-x-4 gap-y-2 p-3 @2xl:col-span-2",
+                )}
+              >
+                <span
                   className={cn(
-                    "w-full border-office-phosphor/25 border-t pt-2",
-                    !fills && "@max-2xl:hidden",
+                    "rounded-md bg-white/10",
+                    !fills && (departments.length > 0 ? "hidden" : "@max-2xl:hidden"),
                   )}
                 >
-                  <Party
-                    members={team}
-                    toneOf={({ id }) =>
-                      asking.has(id)
-                        ? { tone: "bg-pokedex-red", label: gt`waiting for you` }
-                        : busy.has(id)
-                          ? { tone: "bg-pokedex-yellow", label: gt`working` }
-                          : { tone: "bg-pokedex-green", label: gt`free` }
-                    }
-                  />
-                </div>
-              )}
-            </header>
-            <Screen
-              title={gt`Waiting for your decision`}
-              tone="bg-pokedex-red"
-              rows={asks}
-              hereId={thread.id}
-              empty={gt`Nothing waits for you.`}
-              className="@2xl:col-span-2"
-            >
-              {(row) => <AskBody row={row} />}
-            </Screen>
-            <Screen
-              title={gt`Doing now`}
-              tone="bg-pokedex-yellow"
-              rows={doing}
-              hereId={thread.id}
-              empty={gt`Nobody is working right now.`}
-            >
-              {({ text }) =>
-                text === null ? null : (
-                  <span className={reportClassName} dir="auto">
-                    {text}
-                  </span>
-                )
-              }
-            </Screen>
-            <Screen
-              title={gt`Done lately`}
-              tone="bg-pokedex-green"
-              rows={done}
-              hereId={thread.id}
-              empty={gt`Nothing finished yet.`}
-            >
-              {({ text }) => (
-                <span className={reportClassName} dir="auto">
-                  {text}
+                  <OfficeFigure identity={identity} />
                 </span>
+                <div className="min-w-32 flex-1">
+                  {identity.kind === "director" ? (
+                    <p className="font-mono text-xs opacity-75">
+                      {gt({ context: "Pokédex number of a species" })`No. ${{
+                        number: String(identity.species + 1).padStart(3, "0"),
+                      }}`}
+                    </p>
+                  ) : null}
+                  <h2 className="truncate font-semibold text-white text-xl">{identity.name}</h2>
+                  <p className="truncate text-sm">{place}</p>
+                </div>
+                <dl className="grid grid-cols-4 gap-x-4 text-center max-sm:w-full">
+                  {readouts.map(({ key, value, label, className }) => (
+                    <div key={key} className={cn("flex flex-col-reverse justify-end", className)}>
+                      <dt className="text-xs">{label}</dt>
+                      <dd className="font-mono font-semibold text-2xl tabular-nums">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {team.length === 0 ? (
+                  <p className="w-full text-sm opacity-75">
+                    <T>
+                      Nobody on the team yet. Ask below for something, and whoever starts shows up
+                      here.
+                    </T>
+                  </p>
+                ) : departments.length > 0 ? null : (
+                  <div
+                    className={cn(
+                      "w-full border-office-phosphor/25 border-t pt-2",
+                      !fills && "@max-2xl:hidden",
+                    )}
+                  >
+                    <Party
+                      members={team}
+                      toneOf={({ id }) =>
+                        asking.has(id)
+                          ? { tone: "bg-pokedex-red", label: gt`waiting for you` }
+                          : busy.has(id)
+                            ? { tone: "bg-pokedex-yellow", label: gt`working` }
+                            : { tone: "bg-pokedex-green", label: gt`free` }
+                      }
+                    />
+                  </div>
+                )}
+              </header>
+              {departments.length > 0 ? (
+                <ul aria-label={gt`Departments`} className="contents">
+                  {departments.map((entry) => (
+                    <DepartmentCard key={entry.department.id} {...entry} />
+                  ))}
+                </ul>
+              ) : null}
+              <Screen
+                title={gt`Waiting for your decision`}
+                tone="bg-pokedex-red"
+                rows={asks}
+                empty={gt`Nothing waits for you.`}
+                className="@2xl:col-span-2"
+              >
+                {(row) => <AskRow row={row} />}
+              </Screen>
+              {departments.length > 0 ? null : (
+                <>
+                  <Screen
+                    title={gt`Doing now`}
+                    tone="bg-pokedex-yellow"
+                    rows={doing}
+                    empty={gt`Nobody is working right now.`}
+                  >
+                    {(row) => <MemberRow row={row} />}
+                  </Screen>
+                  <Screen
+                    title={gt`Done lately`}
+                    tone="bg-pokedex-green"
+                    rows={done}
+                    empty={gt`Nothing finished yet.`}
+                  >
+                    {(row) => <MemberRow row={row} />}
+                  </Screen>
+                </>
               )}
-            </Screen>
-          </div>
-        ) : null}
-      </section>
-    </div>
+            </div>
+          ) : null}
+        </section>
+      </div>
+      <Popover
+        handle={details}
+        onOpenChange={(_, event) => {
+          // Pressing the line itself quotes it; only its own button explains it on a press.
+          if (event.reason === "trigger-press" && event.trigger?.hasAttribute("data-cites"))
+            event.cancel();
+        }}
+      >
+        {({ payload }) => (
+          // Off to the right, so the start of the next line stays in reach of the pointer.
+          <PopoverPopup align="end" width="lg" padding="none" touchBackdrop>
+            {payload === undefined ? null : (
+              <MemberDetails
+                key={payload.member.thread.id}
+                subject={payload}
+                here={payload.member.thread.id === thread.id}
+                onReply={() => {
+                  details.close();
+                  onCite(payload);
+                }}
+              />
+            )}
+          </PopoverPopup>
+        )}
+      </Popover>
+    </PanelActionsContext>
   );
 }

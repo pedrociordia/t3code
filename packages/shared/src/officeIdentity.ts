@@ -387,9 +387,16 @@ export const OFFICE_ASSIGNMENT_MAX_LENGTH = 140;
 /** A shorter message ("go on", "ok, do it") steers the work without saying what it is. */
 export const OFFICE_ASSIGNMENT_MIN_LENGTH = 24;
 
+// Work handed out in the office opens with where it belongs, which says nothing of the work itself.
+const ASSIGNMENT_ROUTING_LINE = /^\s*Área PolarDex:[^\n]*\n\s*/u;
+
+export function officeAssignmentText(message: string): string {
+  return message.replace(ASSIGNMENT_ROUTING_LINE, "");
+}
+
 /** One line of plain text from the start of a message, or null when it has none. */
 export function officeAssignmentExcerpt(message: string): string | null {
-  const text = message
+  const text = officeAssignmentText(message)
     .replace(/```[\s\S]*?(?:```|$)/g, " ")
     .replace(/<\/?[a-z][^>]*>/gi, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
