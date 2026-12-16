@@ -1,9 +1,4 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   type OfficeDepartment,
@@ -13,7 +8,6 @@ import {
 import {
   type OfficeIdentity,
   officeIdentityOf,
-  officeLeaveTitle,
   officeRoster,
   resolveOfficeSeat,
 } from "@t3tools/shared/officeIdentity";
@@ -35,8 +29,6 @@ import {
 } from "../../lib/office";
 import { randomUUID } from "../../lib/utils";
 import { readThreadShells } from "../../state/entities";
-import { threadEnvironment } from "../../state/threads";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { DialogWindow } from "../DialogWindow";
 import { OfficeAvatar } from "../sidebar/OfficeAvatar";
 import { Button } from "../ui/button";
@@ -53,7 +45,6 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { toastManager } from "../ui/toast";
 import {
   OfficeDepartmentFields,
   officeDepartmentDraft,
@@ -61,6 +52,7 @@ import {
 } from "./OfficeDepartmentFields";
 import { OfficeSkillsPicker } from "./OfficeSkillsPicker";
 import { OfficeSpeciesPicker } from "./OfficeSpeciesPicker";
+import { useSeatThread } from "./useSeatThread";
 
 export type OfficeSeatChoice = OfficeSeatRequest["role"] | "department" | "chat";
 
@@ -133,8 +125,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
   const departments = useOfficeDepartments(environmentId);
   const leadSkills = useOfficeLeadSkills(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const setOffice = useOrchestrationCommand(threadEnvironment.setOffice, { reportFailure: false });
-  const setNest = useOrchestrationCommand(threadEnvironment.setNest, { reportFailure: false });
+  const { seatThread } = useSeatThread();
   const [others] = useState(() =>
     officeThreads(readThreadShells(), environmentId).filter((other) => other.id !== thread?.id),
   );
@@ -195,58 +186,13 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
           resolveOfficeSeat({ title: plan.title, office: plan.seat }, nextDepartments),
         );
 
-  const seatThread = async (current: EnvironmentThreadShell) => {
-    // Plan again: the office may have changed while the dialog was open.
-    const latest = seat === null ? null : planSeat(environmentId, seat, current, nextDepartments);
-    if (latest !== null && latest.problem !== null) {
-      setBusy(false);
-      toastManager.add({
-        type: "warning",
-        title: gt`Choose another seat`,
-        description: officeSeatProblemMessage(latest, m),
-      });
-      return;
-    }
-    const saved = await setOffice({
-      environmentId,
-      input: {
-        threadId: current.id,
-        office: latest?.seat ?? null,
-        title: latest?.title ?? officeLeaveTitle(current.title),
-      },
-    });
-    if (saved._tag === "Failure") {
-      setBusy(false);
-      if (isAtomCommandInterrupted(saved)) return;
-      toastManager.add({
-        type: "error",
-        title: gt`Could not change the seat`,
-        description:
-          thrownErrorMessage(squashAtomCommandFailure(saved), m) ??
-          gt`Check the connection and try again.`,
-      });
-      return;
-    }
-    const parentThreadId = latest?.parent?.id ?? null;
-    const moved = latest?.moved ?? resolveOfficeSeat(current, departments) !== null;
-    if (moved && parentThreadId !== (current.nestedUnderThreadId ?? null)) {
-      const nested = await setNest({
-        environmentId,
-        input: { threadId: current.id, parentThreadId },
-      });
-      if (nested._tag === "Failure" && !isAtomCommandInterrupted(nested)) {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not move the thread`,
-          description:
-            thrownErrorMessage(squashAtomCommandFailure(nested), m) ?? gt`An error occurred.`,
-        });
-      }
-    }
-    close();
-  };
   const commit = () => {
-    if (request.kind === "thread") return void seatThread(request.thread);
+    if (request.kind === "thread") {
+      void seatThread(request.thread, seat, nextDepartments).then((seated) =>
+        seated ? close() : setBusy(false),
+      );
+      return;
+    }
     request.onChoose(seat);
     close();
   };

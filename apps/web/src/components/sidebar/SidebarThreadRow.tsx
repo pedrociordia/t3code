@@ -2111,6 +2111,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto]",
+          "data-thread-move-over:*:ring-2 data-thread-move-over:*:ring-inset data-thread-move-over:*:ring-primary",
           !isAgent && "py-0.5",
           sortable?.isDragging && "relative z-20",
           roomClassName,

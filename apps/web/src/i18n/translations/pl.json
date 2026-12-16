@@ -8707,6 +8707,7 @@
   "19180f7cff28da58": "Nie udało się dokończyć wątku",
   "a2443e01cb5501bc": "Nie udało się cofnąć dokończenia wątku",
   "99b72aeecee88e20": "Nie udało się wybudzić wątku",
+  "9cfefc0be0bb9efc": ["Teraz w: ", ["department"]],
   "aaaf9d1c347e7d96": "Nie udało się przypiąć wątku",
   "00659cc1f70ba570": "Nie udało się odpiąć wątku",
   "b06495be9eda6e6c": "Nie udało się zmienić kolejności aktywnych wątków",

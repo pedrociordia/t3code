@@ -267,6 +267,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useSidebarFolds } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
+import { resolveOfficeDrop, useSeatDroppedThread } from "./sidebar/officeDrop";
 import { officeRank } from "./office/officePage.logic";
 import {
   officeAgentKeys,
@@ -1449,6 +1450,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleNest,
     openDepartment,
   } = useSidebarFolds(officeDirectorKeys);
+  const seatDroppedThread = useSeatDroppedThread(openDepartment);
   const {
     officeThreads,
     pinnedThreads,
@@ -2100,6 +2102,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return ref ? [ref] : [];
     });
   };
+  const resolveOfficeMove = (point: { x: number; y: number }) => {
+    const threads = contextDragThreads();
+    // Read from the store: the listed thread may stand under a director it is not nested in.
+    const thread = threads.length === 1 ? readThreadShell(threads[0]!) : null;
+    return thread ? resolveOfficeDrop(thread, point) : null;
+  };
   // The folder a lone thread would move to, opened in the menu's "Move to project" dialog.
   const resolveFolderMove = (point: { x: number; y: number }) => {
     const key = contextDragKeyRef.current;
@@ -2156,21 +2164,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // The list regains the labels' room before the scroll back, or a short list clamps it.
     if (!contextDrag && scroll?.outside) flushSync(updateDragState);
     else updateDragState();
-    const folderMove = contextDrag ? null : resolveFolderMove(point);
-    showFolderMoveTarget(folderMove?.row ?? null);
+    const officeMove = contextDrag ? null : resolveOfficeMove(point);
+    const folderMove = contextDrag || officeMove ? null : resolveFolderMove(point);
+    showFolderMoveTarget((officeMove ?? folderMove)?.row ?? null);
     if (!contextDrag) {
       if (scroll?.outside) {
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
       }
-      if (folderMove === null) {
+      // Over a department the preview already carries the name the thread will have there.
+      const title = officeMove?.title ?? folderMove?.thread.title.trim();
+      if (title === undefined) {
         endThreadContextDrag();
         return false;
       }
-      moveThreadContextDragGhost(point, {
-        title: folderMove.thread.title.trim() || gt`Thread`,
-        count: 1,
-      });
+      moveThreadContextDragGhost(point, { title: title || gt`Thread`, count: 1 });
       return true;
     }
     restoreDragScroll();
@@ -2185,6 +2193,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    const officeMove = resolveOfficeMove(point);
+    if (officeMove) {
+      if (checkThreadOperations([officeMove.thread], undefined, messages)) {
+        void seatDroppedThread(officeMove);
+      }
+      return true;
+    }
     const folderMove = resolveFolderMove(point);
     if (folderMove) {
       const { thread, projectId } = folderMove;

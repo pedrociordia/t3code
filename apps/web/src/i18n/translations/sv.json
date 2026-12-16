@@ -7869,6 +7869,7 @@
   "19180f7cff28da58": "Det gick inte att markera tråden som klar",
   "a2443e01cb5501bc": "Det gick inte att markera tråden som ej klar",
   "99b72aeecee88e20": "Det gick inte att väcka tråden",
+  "9cfefc0be0bb9efc": ["Nu i ", ["department"]],
   "aaaf9d1c347e7d96": "Det gick inte att fästa tråden",
   "00659cc1f70ba570": "Det gick inte att lossa tråden",
   "b06495be9eda6e6c": "Det gick inte att ändra ordningen på aktiva trådar",

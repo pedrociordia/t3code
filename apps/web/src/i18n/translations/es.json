@@ -7935,6 +7935,7 @@
   "19180f7cff28da58": "No se pudo resolver el hilo",
   "a2443e01cb5501bc": "No se pudo quitar el hilo de resueltos",
   "99b72aeecee88e20": "No se pudo reactivar el hilo",
+  "9cfefc0be0bb9efc": ["Ahora está en ", ["department"]],
   "aaaf9d1c347e7d96": "No se pudo fijar el hilo",
   "00659cc1f70ba570": "No se pudo desfijar el hilo",
   "b06495be9eda6e6c": "No se pudieron reordenar los hilos activos",
