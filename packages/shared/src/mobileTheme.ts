@@ -11,11 +11,14 @@ import {
   type ThemeColors,
 } from "@t3tools/shared/themePalettes";
 import {
+  STANDARD_THEME_LABEL,
   STANDARD_THEME_PREVIEW_COLORS,
   type ThemePreviewColors,
 } from "@t3tools/shared/themePreview";
 
 export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
+/** What a phone with no saved choice opens in. `DEFAULT_MOBILE_THEME_ID` names the plain palette. */
+const POKEDEX_THEME_ID: MobileThemeId = "pokedex";
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
 export type MobileThemeId = SharedMobileThemeId | "material-you";
 export type MobileThemeAppearance = ThemeAppearance;
@@ -26,7 +29,7 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   readonly id: MobileThemeId;
   readonly label: string;
 }> = [
-  { id: DEFAULT_MOBILE_THEME_ID, label: "PolarDex" },
+  { id: DEFAULT_MOBILE_THEME_ID, label: STANDARD_THEME_LABEL },
   { id: "material-you", label: "Material You" },
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];
@@ -49,7 +52,8 @@ export function resolveMobileThemeIds(preferences: {
   readonly lightThemeId?: unknown;
   readonly darkThemeId?: unknown;
 }): MobileThemeIds {
-  const legacyThemeId = normalizeMobileThemeId(preferences.themeId);
+  const legacyThemeId =
+    preferences.themeId == null ? POKEDEX_THEME_ID : normalizeMobileThemeId(preferences.themeId);
   return {
     light:
       preferences.lightThemeId === undefined

@@ -15,6 +15,7 @@ import {
   POKEDEX_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
+  THEME_HALVES_STORAGE_KEY,
   toCanonicalThemeColor,
 } from "./themePalette";
 
@@ -48,6 +49,10 @@ function runBootScript(options: {
       this.content = value;
     },
   };
+  // A browser that already adopted the default theme, unless the case says otherwise.
+  const storage = new Map(
+    Object.entries({ "t3code:adopted-default-theme:v1": "pokedex", ...options.storage }),
+  );
   const documentElement = {
     dataset: {} as Record<string, string | undefined>,
     classList: {
@@ -75,8 +80,10 @@ function runBootScript(options: {
     localStorage: {
       getItem: (key: string): string | null => {
         if (options.storageThrows) throw new Error("storage blocked");
-        return options.storage?.[key] ?? null;
+        return storage.get(key) || null;
       },
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
     },
     matchMedia: () => ({ matches: options.prefersDark }),
   };
@@ -200,6 +207,25 @@ describe("index.html boot script", () => {
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
   });
 
+  it("moves an older saved look to the default theme once and keeps its light or dark mode", () => {
+    const before = { "t3code:adopted-default-theme:v1": "" };
+    const upgraded = runBootScript({
+      storage: {
+        ...before,
+        [THEME_STORAGE_KEY]: "dark",
+        [THEME_HALVES_STORAGE_KEY]: JSON.stringify({ dark: "ocean" }),
+      },
+      prefersDark: false,
+    });
+    expect(upgraded.themeId).toBe(POKEDEX_THEME.id);
+    expect(upgraded.isDark).toBe(true);
+
+    const pickedLater = runBootScript({
+      storage: { [THEME_STORAGE_KEY]: "ocean" },
+      prefersDark: false,
+    });
+    expect(pickedLater.themeId).toBe(OCEAN_THEME.id);
+  });
   it("keeps every built-in boot splash in sync with the real palettes", () => {
     for (const theme of [
       POKEDEX_THEME,

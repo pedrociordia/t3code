@@ -6,6 +6,9 @@ export type ThemePreviewColors = Readonly<{
   messageAction: string;
 }>;
 
+/** The plain palette, without a theme of its own. Theme names are not translated. */
+export const STANDARD_THEME_LABEL = "Classic";
+
 export const STANDARD_THEME_PREVIEW_COLORS: Readonly<Record<ThemeAppearance, ThemePreviewColors>> =
   {
     light: {

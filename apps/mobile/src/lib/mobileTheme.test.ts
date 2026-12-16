@@ -195,6 +195,7 @@ describe("mobile themes", () => {
   });
 
   it("migrates one theme choice to both appearances and preserves independent choices", () => {
+    expect(resolveMobileThemeIds({})).toEqual({ light: "pokedex", dark: "pokedex" });
     expect(resolveMobileThemeIds({ themeId: "grove" })).toEqual({
       light: "grove",
       dark: "grove",

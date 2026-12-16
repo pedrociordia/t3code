@@ -19,6 +19,7 @@
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
+        const ADOPTED_DEFAULT_THEME_STORAGE_KEY = "t3code:adopted-default-theme:v1";
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -235,6 +236,19 @@
 
         try {
           const DEFAULT_THEME_ID = "pokedex";
+          // Once per browser, so a look saved before this default gives way and later picks stick.
+          if (window.localStorage.getItem(ADOPTED_DEFAULT_THEME_STORAGE_KEY) !== DEFAULT_THEME_ID) {
+            const previousTheme = window.localStorage.getItem("t3code:theme");
+            if (
+              (previousTheme === "light" || previousTheme === "dark") &&
+              window.localStorage.getItem(THEME_APPEARANCE_MODE_STORAGE_KEY) === null
+            ) {
+              window.localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, previousTheme);
+            }
+            window.localStorage.removeItem("t3code:theme");
+            window.localStorage.removeItem(THEME_HALVES_STORAGE_KEY);
+            window.localStorage.setItem(ADOPTED_DEFAULT_THEME_STORAGE_KEY, DEFAULT_THEME_ID);
+          }
           const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
