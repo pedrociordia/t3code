@@ -52,6 +52,7 @@ import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { GrokBotRow } from "./GrokBotRow";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { textDirection } from "~/textDirection";
@@ -1454,6 +1455,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
+            ) : null}
+            {accessEnvironmentId !== null &&
+            canReadAccess &&
+            accessServerConfig?.environment.capabilities.grokBotLink ? (
+              <GrokBotRow key={accessEnvironmentId} environmentId={accessEnvironmentId} />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow

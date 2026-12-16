@@ -2073,6 +2073,17 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:connect-grok-bot",
+    searchTerms: ["grok", "bot", "polargate", "connect", "link", "assistant"],
+    title: gt`Connect Grok Bot`,
+    icon: <PlugIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/settings/access", hash: "grok-bot" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:office",
     searchTerms: ["office", "agents", "departments", "team", "directors", "workers", "pokedex"],
     title: gt`Open the office`,

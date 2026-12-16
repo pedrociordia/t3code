@@ -1616,6 +1616,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("outside agents chatgpt claude codex hosted bot oauth server address copy")],
   },
   {
+    id: "grok-bot",
+    title: msg("Grok Bot"),
+    to: "/settings/access",
+    searchTerms: [msg("connect polargate assistant phone control agents office link")],
+  },
+  {
     id: "connect-device-approval",
     title: msg("Require approval for new devices"),
     to: "/settings/access",
