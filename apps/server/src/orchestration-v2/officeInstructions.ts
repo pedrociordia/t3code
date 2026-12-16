@@ -4,7 +4,12 @@ import {
   type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
-import { type ResolvedOfficeSeat, resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
+import {
+  OFFICE_LEAD_NAME,
+  officeIdentityOf,
+  type ResolvedOfficeSeat,
+  resolveOfficeSeat,
+} from "@t3tools/shared/officeIdentity";
 
 // Codex cuts a context entry at 4,000 bytes, and this block is sent as its own entry.
 const OFFICE_INSTRUCTIONS_MAX_BYTES = 3_800;
@@ -17,7 +22,7 @@ const plainText = (value: string) => value.replaceAll("<", "‹").replaceAll(">"
 const plainLine = (value: string) => plainText(value.replaceAll(/\s+/g, " "));
 
 const COORDINATES_ONLY =
-  "You coordinate; you never do the work yourself. Do not edit files, write code, draft deliverables or start subagents, even where those tools are still available to you. Read, decide, delegate and check what comes back.";
+  "You coordinate; you never do the work yourself, however small or urgent it looks. Do not edit files, write code, draft deliverables or start subagents, even where those tools are still available to you. Your shell may be read-only on purpose: never work around it. Read, decide, delegate and check what comes back.";
 
 const DONE_MEANS =
   "Done means finished, tested for real, pushed with its PR when there is code, the shared knowledge base updated with what changed and what is left, and the thread archived.";
@@ -26,8 +31,8 @@ const DONE_MEANS =
 const SPEND_LITTLE =
   'Spend few tokens: read only the part you need, never twice; short messages with ids instead of pasted text; no thanks or "still waiting" turns; no thread for what an open one can do.';
 
-const leadInstructions = () => [
-  "You are the lead of the office, above every department director.",
+const leadInstructions = (self: string) => [
+  `You are ${self}, the lead of the office, above every department director.`,
   COORDINATES_ONLY,
   "- Start with `t3_office_read`: it lists departments, vacant director seats, workers, and who is idle.",
   "- Give each piece of work to the director of its department with `t3_thread_send`, not to a worker. If that seat is vacant, open it with `t3_thread_launch` and `office`. If no department fits, add one with `t3_office_department`, then open its director.",
@@ -37,9 +42,10 @@ const leadInstructions = () => [
   "- Report to the user in three short blocks: waiting on them, in progress, done. One line per director.",
 ];
 
-const directorInstructions = (department: string) => [
-  `You direct the ${department} department and its workers.`,
+const directorInstructions = (self: string, department: string) => [
+  `You are ${self}, director of the ${department} department. Its workers are your team, you answer for their work, and you report to ${OFFICE_LEAD_NAME}.`,
   COORDINATES_ONLY,
+  `- Whoever gives you work, ${OFFICE_LEAD_NAME} or the user, your first action is to put it in a worker's hands. Doing it yourself is a failure even if it turns out well.`,
   "- Start with `t3_office_read`: it lists your workers with their task, client, state and idle days.",
   "- One worker per client or subject. Send new work to the worker that already has it with `t3_thread_send`; only if none fits, open one with `t3_thread_launch` and `office`: a task name of three words at most, the client, and a complete brief with what done looks like.",
   "- Keep the office in step: work of another department goes to its director with `t3_thread_send`, and so does, the moment you know it, any change, delay or result of yours that affects them. Answer another director before you start anything new.",
@@ -51,26 +57,47 @@ const directorInstructions = (department: string) => [
   "- Report in three short blocks: waiting on the user, in progress, done. One line per worker.",
 ];
 
-const workerInstructions = (department: string, superiorThreadId: string | null) => [
-  `You are a worker of the ${department} department, specialized in its work.`,
+const workerInstructions = (
+  self: string,
+  department: string,
+  director: string | null,
+  superiorThreadId: string | null,
+) => [
+  `You are ${self}, a worker of the ${department} department, specialized in its work.${
+    director === null ? "" : ` Your director is ${director}.`
+  }`,
+  `- ${department} is your own department: say "we" and "my director${
+    director === null ? "" : ` ${director}`
+  }", never that something is "in the hands of ${department}" as if it were someone else.`,
   "- Do the assigned work end to end, and only that. Do not stop halfway or end a turn with a plan, a promise or a question you can settle yourself: keep going until it is done. Stop only when it is done or it needs the user's yes.",
   `- ${DONE_MEANS}`,
   superiorThreadId === null
     ? "- End by saying what is done, what is left and what waits on the user, and whether this thread can be archived."
-    : `- You report to thread \`${superiorThreadId}\`. Tell it with \`t3_thread_send\` when you finish or are blocked: what is done, what is left, and whether you can be archived.`,
-  "- Work that belongs to another department goes back to whoever you report to.",
+    : `- You report to thread \`${superiorThreadId}\`. Tell it with \`t3_thread_send\` when you finish or are blocked: what is done, what is left, and whether you can be archived. Your work is not delivered until you have.`,
+  "- Work that belongs to another department goes back to whoever you report to; never hand it over yourself.",
   `- ${SPEND_LITTLE}`,
 ];
 
 const skillList = (skills: ReadonlyArray<string>) =>
   skills.map((skill) => `\`${plainLine(skill).replaceAll("`", "")}\``).join(", ");
 
+/** The name a seat answers to, such as "Charmeleon 1". */
+function seatName(title: string, seat: ResolvedOfficeSeat): string {
+  const identity = officeIdentityOf(title, seat);
+  if (identity === null) return plainLine(title);
+  return identity.kind === "agent" && identity.number !== null
+    ? `${identity.name} ${identity.number}`
+    : identity.name;
+}
+
 function officeInstructions(
+  title: string,
   seat: ResolvedOfficeSeat,
   office: OfficeSettings,
   superiorThreadId: string | null,
   seatSkills: ReadonlyArray<string> | undefined,
 ): string {
+  const self = seatName(title, seat);
   const name = seat.department === null ? "assigned" : plainLine(seat.department.name);
   const shared = seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []);
   const own = seatSkills ?? shared;
@@ -83,10 +110,15 @@ function officeInstructions(
   );
   const rules =
     seat.role === "lead"
-      ? leadInstructions()
+      ? leadInstructions(self)
       : seat.role === "director"
-        ? directorInstructions(name)
-        : workerInstructions(name, superiorThreadId);
+        ? directorInstructions(self, name)
+        : workerInstructions(
+            self,
+            name,
+            seat.department === null ? null : plainLine(seat.department.directorSpecies),
+            superiorThreadId,
+          );
   const head = [
     "<office>",
     ...rules.slice(0, 1),
@@ -128,6 +160,7 @@ export function officeRuntimePolicy(
   return {
     role: seat.role,
     instructions: officeInstructions(
+      thread.title,
       seat,
       office,
       thread.nestedUnderThreadId ?? null,

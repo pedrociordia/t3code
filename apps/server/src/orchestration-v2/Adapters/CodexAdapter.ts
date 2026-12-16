@@ -963,10 +963,16 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
     runtimePolicy.approvalPolicy === undefined
       ? runtimeModeDefaults.approvalPolicy
       : yield* decodeTurnApprovalPolicy(runtimePolicy.approvalPolicy);
+  // Codex has no list of tools to withhold, so its sandbox keeps whoever coordinates the office
+  // from doing the work. MCP tools run outside it, and delegating needs only those.
+  const coordinates =
+    runtimePolicy.office?.role === "lead" || runtimePolicy.office?.role === "director";
   const baseSandboxPolicy =
-    runtimePolicy.sandboxPolicy === undefined
-      ? runtimeModeDefaults.sandboxPolicy
-      : yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy);
+    runtimePolicy.sandboxPolicy !== undefined
+      ? yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy)
+      : coordinates
+        ? ({ type: "readOnly", networkAccess: true } as const)
+        : runtimeModeDefaults.sandboxPolicy;
   const extraRoots = runtimePolicy.workspace?.extraRoots ?? [];
   const sandboxPolicy =
     baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0

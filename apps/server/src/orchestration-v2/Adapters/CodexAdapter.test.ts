@@ -220,6 +220,7 @@ describe("CodexAdapter runtime policy", () => {
     Effect.gen(function* () {
       const build = (
         runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+        office?: ProviderAdapter.ProviderAdapterRuntimePolicy["office"],
       ) =>
         CodexAdapter.buildCodexTurnStartParams({
           nativeThreadId: `native-${runtimeMode}`,
@@ -228,6 +229,7 @@ describe("CodexAdapter runtime policy", () => {
             runtimeMode,
             interactionMode: "default",
             cwd: null,
+            ...(office === undefined ? {} : { office }),
           },
           modelSelection: {
             instanceId: ProviderInstanceId.make("codex"),
@@ -260,6 +262,14 @@ describe("CodexAdapter runtime policy", () => {
       });
       assert.equal(fullAccess.approvalsReviewer, "user");
       assert.equal(fullAccess.sandboxPolicy?.type, "dangerFullAccess");
+
+      for (const role of ["lead", "director", "worker"] as const) {
+        const seated = yield* build("full-access", { role, instructions: "" });
+        assert.equal(
+          seated.sandboxPolicy?.type,
+          role === "worker" ? "dangerFullAccess" : "readOnly",
+        );
+      }
     }),
   );
 
