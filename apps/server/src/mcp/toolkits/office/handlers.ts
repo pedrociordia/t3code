@@ -57,6 +57,7 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
         title: shell.title,
         state: memberState(shell),
         idleDays: Math.max(0, Math.floor((now - DateTime.toEpochMillis(shell.updatedAt)) / DAY_MS)),
+        ...(shell.office?.skills === undefined ? {} : { skills: shell.office.skills }),
       });
       const roster = officeRoster(shells, office.departments);
       return {

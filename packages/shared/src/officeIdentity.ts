@@ -567,8 +567,8 @@ export type OfficeSeatPlan<T> =
 
 /**
  * The seat, title and parent a request gives a thread. `current` is the thread when it exists:
- * what the request leaves out stays as it was, except the species of a thread that moves to
- * another department.
+ * what the request leaves out stays as it was, except the species and skills of a thread that
+ * moves to another department.
  */
 export function planOfficeSeat<T extends OfficeThread>(input: {
   readonly request: OfficeSeatRequest;
@@ -580,15 +580,21 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
   const others = input.threads.filter((thread) => thread.id !== current?.id);
   const currentSeat = current === undefined ? null : resolveOfficeSeat(current, departments);
   const roster = officeRoster(others, departments);
+  const withSkills = (moved: boolean) => {
+    const skills =
+      request.skills === undefined && !moved ? current?.office?.skills : request.skills;
+    return skills == null ? {} : { skills };
+  };
   if (request.role === "lead") {
     const holder = roster.leads[0];
+    const moved = currentSeat?.role !== "lead";
     return holder === undefined
       ? {
           problem: null,
-          seat: { role: "lead" },
+          seat: { role: "lead", ...withSkills(moved) },
           title: OFFICE_LEAD_TITLE,
           parent: null,
-          moved: currentSeat?.role !== "lead",
+          moved,
         }
       : { problem: "seat_taken", holder };
   }
@@ -606,7 +612,7 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
     if (holder !== undefined) return { problem: "seat_taken", holder };
     return {
       problem: null,
-      seat: { role: "director", departmentId: department.id },
+      seat: { role: "director", departmentId: department.id, ...withSkills(moved) },
       title: officeDirectorTitle(
         department,
         requested?.name ?? kept?.name ?? department.directorSpecies,
@@ -628,7 +634,7 @@ export function planOfficeSeat<T extends OfficeThread>(input: {
         );
   return {
     problem: null,
-    seat: { role: "worker", departmentId: department.id },
+    seat: { role: "worker", departmentId: department.id, ...withSkills(moved) },
     title: officeWorkerTitle({
       species,
       number,

@@ -39,6 +39,12 @@ export function useOfficeDepartments(
   return environmentId === null ? NO_DEPARTMENTS : officeDepartmentsIn(configs, environmentId);
 }
 
+const NO_SKILLS: ReadonlyArray<string> = [];
+
+/** The skills the office lead of a machine loads, unless its seat has its own. */
+export const useOfficeLeadSkills = (environmentId: EnvironmentId): ReadonlyArray<string> =>
+  useServerConfigs().get(environmentId)?.settings?.office?.leadSkills ?? NO_SKILLS;
+
 /** Threads that can hold a seat on this machine: archiving one frees its seat. */
 export const officeThreads = (
   threads: ReadonlyArray<EnvironmentThreadShell>,

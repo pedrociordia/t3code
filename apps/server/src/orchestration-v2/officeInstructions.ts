@@ -62,13 +62,16 @@ function officeInstructions(
   seat: ResolvedOfficeSeat,
   office: OfficeSettings,
   superiorThreadId: string | null,
+  seatSkills: ReadonlyArray<string> | undefined,
 ): string {
   const name = seat.department === null ? "assigned" : plainLine(seat.department.name);
-  const own = seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []);
+  const shared = seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []);
+  const own = seatSkills ?? shared;
   const skills = skillList(own);
+  // A shared skill the user took off this seat must not come back as a suggestion.
   const toolbox = skillList(
     (OFFICE_RECOMMENDED_SKILLS[seat.department?.id ?? ""] ?? []).filter(
-      (skill) => !own.includes(skill),
+      (skill) => !own.includes(skill) && !shared.includes(skill),
     ),
   );
   const rules =
@@ -83,7 +86,7 @@ function officeInstructions(
     ...(skills === ""
       ? []
       : [
-          `Before anything else in a new conversation, load these skills if you have them: ${skills}. They hold this seat's rules and tools.`,
+          `Before anything else, load the ones of these skills you have and have not loaded in this conversation: ${skills}. They hold this seat's rules and tools.`,
         ]),
     ...(toolbox === ""
       ? []
@@ -117,6 +120,11 @@ export function officeRuntimePolicy(
   if (seat === null) return undefined;
   return {
     role: seat.role,
-    instructions: officeInstructions(seat, office, thread.nestedUnderThreadId ?? null),
+    instructions: officeInstructions(
+      seat,
+      office,
+      thread.nestedUnderThreadId ?? null,
+      thread.office?.skills,
+    ),
   };
 }

@@ -9416,6 +9416,8 @@
   "5ccdfad88d67abce": "Thread breadcrumb",
   "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
   "8db02b98d4297404": ["Thread actions for ", ["title"]],
+  "e43a699becef139f": "Set up this agent",
+  "301e1dda50e6125c": "Its skills, department, Pokémon and task",
   "6776c8c65bce6d94": [
     "New thread in ",
     {
@@ -22539,6 +22541,10 @@
   "14aa109709166131": "Client (optional)",
   "441a0d1adc938ab0": "Department",
   "d5f849fec377b450": "Pokémon",
+  "08d88ce270bfb68d": "Go back to the usual ones",
+  "624658aca59aed2e": "Go back to the department's",
+  "40f2452b634a21a8": "The usual ones of the office lead.",
+  "0f927129c7d4d5f9": "The department's. Change them for this seat only.",
   "95d5260332e48df0": "Answers to you",
   "ddd07f4c680a4d24": ["Answers to ", ["title"]],
   "4a1aad014a3f0c20": "Create department",

@@ -1,4 +1,8 @@
-import { DEFAULT_OFFICE_DEPARTMENTS, type OfficeSeat } from "@t3tools/contracts";
+import {
+  DEFAULT_OFFICE_DEPARTMENTS,
+  OfficeDepartmentId,
+  type OfficeSeat,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -169,6 +173,22 @@ describe("office seats", () => {
     expect(plan({ role: "director" })).toMatchObject({ problem: "seat_taken", holder: director });
     expect(plan({ role: "lead" })).toMatchObject({ problem: "seat_taken", holder: lead });
     expect(officeLeaveTitle(worker.title)).toBe("RR.SS");
+  });
+
+  it("keeps a seat's own skills until it moves or goes back to the shared ones", () => {
+    const current = thread("worker", worker.title, {
+      role: "worker",
+      departmentId: OfficeDepartmentId.make("marketing"),
+      skills: ["reels"],
+    });
+    const seat = (request: Parameters<typeof planOfficeSeat>[0]["request"]) => {
+      const plan = planOfficeSeat({ request, departments, threads: [lead, director], current });
+      return plan.problem === null ? plan.seat : plan.problem;
+    };
+    expect(seat({ role: "worker", task: "Ads" })).toEqual(current.office);
+    expect(seat({ role: "worker", skills: [] })).toMatchObject({ skills: [] });
+    expect(seat({ role: "worker", skills: null })).not.toHaveProperty("skills");
+    expect(seat({ role: "worker", departmentId: "legal" })).not.toHaveProperty("skills");
   });
 
   it("keeps each department's name and Pokémon family its own", () => {

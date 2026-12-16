@@ -33,6 +33,11 @@ export const OfficeMember = Schema.Struct({
   title: Schema.String,
   state: Schema.Literals(["working", "waiting_for_user", "failed", "idle", "settled"]),
   idleDays: Schema.Number,
+  skills: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description: "Only where the seat has its own instead of its department's.",
+    }),
+  ),
 });
 
 const OfficeReadTool = Tool.make("t3_office_read", {
@@ -61,7 +66,7 @@ const OfficeReadTool = Tool.make("t3_office_read", {
 const OfficeAssignTool = Tool.make("t3_office_assign", {
   ...shared,
   description:
-    "Change an existing thread's office seat: role, department, Pokémon, task or client. Its title, portrait, instructions and place in the sidebar follow. What you omit stays. `none` makes it a plain thread.",
+    "Change an existing thread's office seat: role, department, Pokémon, task, client or skills. Its title, portrait, instructions and place in the sidebar follow. What you omit stays. `none` makes it a plain thread.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: ThreadId,
@@ -72,6 +77,11 @@ const OfficeAssignTool = Tool.make("t3_office_assign", {
       TrimmedNonEmptyString.annotate({ description: "Workers only: three words at most." }),
     ),
     customer: Schema.optional(Schema.String.annotate({ description: "Empty clears it." })),
+    skills: Schema.optional(
+      Schema.NullOr(Schema.Array(TrimmedNonEmptyString)).annotate({
+        description: "This seat's own, instead of its department's. Null goes back to those.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     threadId: ThreadId,

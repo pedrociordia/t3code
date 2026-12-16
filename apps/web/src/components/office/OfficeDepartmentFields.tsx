@@ -132,6 +132,7 @@ export function OfficeDepartmentFields(props: {
       </Label>
       <OfficeSkillsPicker
         environmentId={environmentId}
+        hint={gt`Every agent here loads them first.`}
         department={{
           id: current?.id ?? OfficeDepartmentId.make("new"),
           name: draft.name,

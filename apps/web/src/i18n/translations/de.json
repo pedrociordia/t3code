@@ -9648,6 +9648,8 @@
   "5ccdfad88d67abce": "Thread-Pfad",
   "e250dd3ecc9f364a": ["Übergeordneten Thread öffnen: ", ["title"]],
   "8db02b98d4297404": ["Thread-Aktionen für ", ["title"]],
+  "e43a699becef139f": "Diesen Agenten einrichten",
+  "301e1dda50e6125c": "Seine Skills, Abteilung, Pokémon und Aufgabe",
   "6776c8c65bce6d94": [
     "Neuer Thread in ",
     {
@@ -22905,6 +22907,10 @@
   "14aa109709166131": "Kunde (optional)",
   "441a0d1adc938ab0": "Abteilung",
   "d5f849fec377b450": "Pokémon",
+  "08d88ce270bfb68d": "Zurück zu den üblichen",
+  "624658aca59aed2e": "Zurück zu denen der Abteilung",
+  "40f2452b634a21a8": "Die üblichen der Büroleitung.",
+  "0f927129c7d4d5f9": "Die der Abteilung. Ändere sie nur für diesen Platz.",
   "95d5260332e48df0": "Berichtet an dich",
   "ddd07f4c680a4d24": ["Berichtet an ", ["title"]],
   "4a1aad014a3f0c20": "Abteilung erstellen",

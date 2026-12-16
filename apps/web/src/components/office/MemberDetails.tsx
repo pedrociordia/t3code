@@ -1,8 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
+import { SlidersHorizontalIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useThreadError, useThreadProjection } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatMarkdown from "../ChatMarkdown";
 import { RelativeTime } from "../RelativeTime";
@@ -48,9 +51,11 @@ export function MemberDetails(props: {
   readonly subject: MemberDetailsSubject;
   readonly here: boolean;
   readonly onReply: () => void;
+  readonly onConfigure: () => void;
 }) {
   const gt = useGT();
   const { thread, identity } = props.subject.member;
+  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const [{ scoped }] = useState(() => officeThreadRef(thread));
   const projection = useThreadProjection(scoped);
   const error = useThreadError(scoped);
@@ -124,6 +129,12 @@ export function MemberDetails(props: {
         ) : null}
       </div>
       <footer className="flex justify-end gap-2 border-t px-5 py-3">
+        {canOperate ? (
+          <Button size="sm" variant="ghost" onClick={props.onConfigure}>
+            <SlidersHorizontalIcon />
+            {gt`Set up`}
+          </Button>
+        ) : null}
         {props.here ? null : (
           <Button
             size="sm"

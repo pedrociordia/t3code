@@ -25,6 +25,7 @@ import {
 import { MemberDetails, type MemberDetailsSubject } from "./MemberDetails";
 import { memberName, memberWork } from "./officeMember";
 import { officeAtRest, officeThreadRef } from "./officePage.logic";
+import { openOfficeSeatDialog } from "./OfficeSeatDialog";
 
 const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
@@ -624,6 +625,10 @@ export function DirectorPanel(props: {
                 onReply={() => {
                   details.close();
                   onCite(payload);
+                }}
+                onConfigure={() => {
+                  details.close();
+                  openOfficeSeatDialog({ kind: "thread", thread: payload.member.thread });
                 }}
               />
             )}

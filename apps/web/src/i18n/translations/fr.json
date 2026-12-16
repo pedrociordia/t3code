@@ -9621,6 +9621,8 @@
   "5ccdfad88d67abce": "Fil d’Ariane du fil",
   "e250dd3ecc9f364a": ["Ouvrir le fil parent : ", ["title"]],
   "8db02b98d4297404": ["Actions du fil ", ["title"]],
+  "e43a699becef139f": "Configurer cet agent",
+  "301e1dda50e6125c": "Ses skills, son service, son Pokémon et sa tâche",
   "6776c8c65bce6d94": [
     "Nouveau fil dans ",
     {
@@ -22950,6 +22952,10 @@
   "14aa109709166131": "Client (facultatif)",
   "441a0d1adc938ab0": "Service",
   "d5f849fec377b450": "Pokémon",
+  "08d88ce270bfb68d": "Revenir aux habituelles",
+  "624658aca59aed2e": "Revenir à celles du service",
+  "40f2452b634a21a8": "Celles habituelles du responsable du bureau.",
+  "0f927129c7d4d5f9": "Celles du service. Modifiez-les pour ce poste uniquement.",
   "95d5260332e48df0": "Vous rend compte",
   "ddd07f4c680a4d24": ["Rend compte à ", ["title"]],
   "4a1aad014a3f0c20": "Créer le service",

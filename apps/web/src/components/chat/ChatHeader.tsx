@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -28,6 +28,7 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -68,6 +69,8 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  /** Given where the thread holds a seat in the office. */
+  onConfigureSeat?: (() => void) | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -93,6 +96,7 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  onConfigureSeat,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -290,7 +294,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-10" : "pr-24 max-sm:pr-28",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -448,6 +452,22 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {onConfigureSeat !== undefined && canOperateThread ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={gt`Set up this agent`}
+              onClick={onConfigureSeat}
+            />
+          }
+          label={gt`Its skills, department, Pokémon and task`}
+        >
+          <SlidersHorizontalIcon />
+          <span className="max-sm:hidden">{gt`Set up`}</span>
+        </SharedTooltipTrigger>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

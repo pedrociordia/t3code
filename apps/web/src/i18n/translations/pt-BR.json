@@ -9599,6 +9599,8 @@
   "5ccdfad88d67abce": "Trilha da thread",
   "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "8db02b98d4297404": ["Ações da thread ", ["title"]],
+  "e43a699becef139f": "Configurar este agente",
+  "301e1dda50e6125c": "Suas skills, departamento, Pokémon e tarefa",
   "6776c8c65bce6d94": [
     "Nova thread em ",
     {
@@ -22851,6 +22853,10 @@
   "14aa109709166131": "Cliente (opcional)",
   "441a0d1adc938ab0": "Departamento",
   "d5f849fec377b450": "Pokémon",
+  "08d88ce270bfb68d": "Voltar às de sempre",
+  "624658aca59aed2e": "Voltar às do departamento",
+  "40f2452b634a21a8": "As de sempre do líder do escritório.",
+  "0f927129c7d4d5f9": "As do departamento. Mude só para este posto.",
   "95d5260332e48df0": "Responde a você",
   "ddd07f4c680a4d24": ["Responde a ", ["title"]],
   "4a1aad014a3f0c20": "Criar departamento",
