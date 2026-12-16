@@ -261,6 +261,18 @@ export function parseOfficeTitle(title: string): OfficeIdentity | null {
   };
 }
 
+/**
+ * Whether a subagent is a member of the office rather than a step inside someone's turn. Needs no
+ * departments, so the server can keep its row in a shell that drops idle subagents.
+ */
+export function isOfficeAgentThread(thread: {
+  readonly title: string;
+  readonly office?: { readonly role: OfficeRole } | null | undefined;
+}): boolean {
+  if (thread.office !== undefined) return thread.office !== null;
+  return parseOfficeTitle(thread.title)?.kind === "agent";
+}
+
 export interface ResolvedOfficeSeat {
   readonly role: OfficeRole;
   /** Null for the lead, and for a seat whose department no longer exists. */
@@ -380,6 +392,7 @@ export function officeAssignmentExcerpt(message: string): string | null {
   const text = message
     .replace(/```[\s\S]*?(?:```|$)/g, " ")
     .replace(/<\/?[a-z][^>]*>/gi, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(?:#{1,6}|>|[-*]) /gm, "")
     .replace(/\*\*|`/g, "")
     .replace(/\s+/g, " ")
@@ -389,6 +402,83 @@ export function officeAssignmentExcerpt(message: string): string | null {
   const cut = text.slice(0, OFFICE_ASSIGNMENT_MAX_LENGTH - 1);
   const lastSpace = cut.lastIndexOf(" ");
   return `${cut.slice(0, lastSpace > 0 ? lastSpace : undefined).trimEnd()}…`;
+}
+
+const REPORT_HEADING = /^\s*(?:#{1,6}\s+(.+)|\*\*([^*]+)\*\*(?:\s*\(.*\))?:?\s*)$/;
+/** A bold label that opens a line, such as "- **Waiting on you:** the signature". */
+const REPORT_LABEL = /^(\s*)(?:[-*]\s+)?\*\*([^*]+?)(?::\*\*|\*\*:)(.*)$/;
+const REPORT_LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+/;
+const REPORT_STATUS_LABEL = /^(?:status|state|estado):\s*/i;
+// The office is told to close with what waits on the user. The heading names them in the language
+// of the conversation, so it is recognized by what it says of them, whatever their name is.
+const REPORT_WAITS_ON_USER =
+  /(?<!\p{L})(?:waiting (?:on|for)|waits? (?:on|for)|needs? (?:from )?(?:you|the user)|(?:up|yours?) to (?:you|decide)|te toca|esperan? (?:de|a)|esperando a|dependen? de|pendientes? de|necesito de|faltan? de|pregunta para)(?!\p{L})/iu;
+const REPORT_NO_ASK = /^(?:nothing|none|nada|ninguno|ninguna)\b.{0,12}$/i;
+const OFFICE_REPORT_MAX_ASKS = 4;
+
+const reportHeadingOf = (line: string): string | null => {
+  const match = REPORT_HEADING.exec(line);
+  return match === null ? null : (match[1] ?? match[2] ?? "");
+};
+const reportSays = (line: string) =>
+  line.trim() !== "" && !line.trimStart().startsWith("|") && reportHeadingOf(line) === null;
+const REPORT_TABLE_RULE = /^\s*\|[\s|:-]+$/;
+/** A table's rows as a list. The longest cell is the one that says what each row is about. */
+const reportRowsAsList = (lines: ReadonlyArray<string>) =>
+  lines.flatMap((line, index) => {
+    if (!line.trimStart().startsWith("|")) return [line];
+    if (REPORT_TABLE_RULE.test(line) || REPORT_TABLE_RULE.test(lines[index + 1] ?? "")) return [];
+    const cells = line.split("|").map((cell) => cell.trim());
+    return [
+      `- ${cells.reduce((longest, cell) => (cell.length > longest.length ? cell : longest))}`,
+    ];
+  });
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/** Where a report lists what waits on the user: the lines it takes, and what they ask. */
+function reportAsks(lines: ReadonlyArray<string>) {
+  for (const [start, line] of lines.entries()) {
+    const heading = reportHeadingOf(line);
+    const label = heading === null ? REPORT_LABEL.exec(line) : null;
+    if (!REPORT_WAITS_ON_USER.test(heading ?? label?.[2] ?? "")) continue;
+    const ends = (next: string) =>
+      label === null
+        ? reportHeadingOf(next) !== null
+        : next.trim() !== "" && indentOf(next) <= (label[1] ?? "").length;
+    const length = lines.slice(start + 1).findIndex(ends);
+    const end = length === -1 ? lines.length : start + 1 + length;
+    return { start, end, block: [label?.[3] ?? "", ...lines.slice(start + 1, end)] };
+  }
+  return null;
+}
+
+/** What a member's message says in one line, and what it lists as waiting on the user. */
+export function officeReportExcerpt(
+  message: string,
+): { readonly text: string; readonly needsUser: ReadonlyArray<string> } | null {
+  const lines = message.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n");
+  const asks = reportAsks(lines);
+  const block = reportRowsAsList(asks?.block ?? []).filter(reportSays);
+  const said = asks === null ? lines : [...lines.slice(0, asks.start), ...lines.slice(asks.end)];
+  const line = said.find(reportSays) ?? block[0];
+  const text = line && officeAssignmentExcerpt(line)?.replace(REPORT_STATUS_LABEL, "");
+  if (!text) return null;
+  const listed = block.filter((ask) => REPORT_LIST_ITEM.test(ask));
+  const items: string[] = [];
+  for (const ask of listed.length > 0 ? listed : block) {
+    const item = officeAssignmentExcerpt(ask.replace(REPORT_LIST_ITEM, ""));
+    if (item === null) continue;
+    // "Contract:" over its own list only says what the first of them is about.
+    if (items.at(-1)?.endsWith(":")) items.push(`${items.pop()} ${item}`);
+    else items.push(item);
+  }
+  return {
+    text,
+    needsUser: items
+      .flatMap((item) => officeAssignmentExcerpt(item) ?? [])
+      .filter((item) => !REPORT_NO_ASK.test(item))
+      .slice(0, OFFICE_REPORT_MAX_ASKS),
+  };
 }
 
 interface OfficeThread {

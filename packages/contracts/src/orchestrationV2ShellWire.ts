@@ -97,6 +97,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",
   officeAssignment: "keep",
+  officeReport: "keep",
   hasActionableProposedPlan: { default: false },
   pendingBackgroundTasks: "empty-array",
   runningSubagentCount: "keep",
