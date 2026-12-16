@@ -18,6 +18,7 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  usageWindowLabel,
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -445,7 +446,7 @@ export function UsageLimitsSection(props: {
                     layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
                   >
                     <Text fontSize={14} color={theme.secondary} layout={{ flexShrink: 1 }}>
-                      {window.label}
+                      {usageWindowLabel(window, m)}
                     </Text>
                     <Text fontSize={14} color={theme.secondary}>
                       {`${

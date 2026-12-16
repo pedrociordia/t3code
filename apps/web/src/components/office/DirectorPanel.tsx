@@ -22,7 +22,7 @@ import {
   type DirectorPanelMember,
   type DirectorPanelRow,
 } from "./directorPanel.logic";
-import { officeHeadcount, officeThreadRef } from "./officePage.logic";
+import { officeThreadRef } from "./officePage.logic";
 
 const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
@@ -232,7 +232,6 @@ export function DirectorPanel(props: {
   const open = fills || kept;
   const { members, asks, doing, done } = directorPanelData(thread, threads, props.departments);
   const team = members.slice(1);
-  const { working } = officeHeadcount(members.map((member) => member.thread));
   const asking = new Set(asks.map((row) => row.thread.id));
   const busy = new Set(doing.map((row) => row.thread.id));
   const readouts = [
@@ -260,7 +259,7 @@ export function DirectorPanel(props: {
   const lid = (
     <>
       <PokedexLensGlass />
-      <PokedexLights needsYou={asks.length > 0} working={working > 0} />
+      <PokedexLights needsYou={asks.length > 0} working={doing.length > 0} />
       <span className="min-w-0 flex-1 truncate font-semibold text-sm text-white">
         {open ? null : identity.name}
       </span>

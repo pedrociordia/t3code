@@ -6,7 +6,7 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { formatResetsIn, usageWindowLabel } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -62,7 +62,7 @@ export function SidebarAccountUsage() {
           account.driver;
         const details = windows.map((window) => {
           const reset = formatResetsIn(window, now, m);
-          const reading = `${window.label}: ${percentText(remainingNow(window, now))}`;
+          const reading = `${usageWindowLabel(window, m)}: ${percentText(remainingNow(window, now))}`;
           return reset ? `${reading} · ${reset}` : reading;
         });
         return (

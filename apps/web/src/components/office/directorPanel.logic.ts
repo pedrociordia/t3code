@@ -1,10 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { OfficeDepartment } from "@t3tools/contracts";
 import { type OfficeIdentity, officeRoster } from "@t3tools/shared/officeIdentity";
 
 import { officeIdentityOfThread, officeThreads } from "../../lib/office";
-import { threadNeedsYou } from "./officePage.logic";
+import { officeStanding, timeOf } from "./officePage.logic";
 
 export interface DirectorPanelMember {
   readonly thread: EnvironmentThreadShell;
@@ -24,7 +23,6 @@ export interface DirectorPanelData {
   readonly done: ReadonlyArray<DirectorPanelRow>;
 }
 
-const timeOf = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
 const newestFirst = (left: DirectorPanelRow, right: DirectorPanelRow) =>
   timeOf(right.at) - timeOf(left.at);
 
@@ -63,24 +61,17 @@ export function directorPanelData(
   const doing: DirectorPanelRow[] = [];
   const done: DirectorPanelRow[] = [];
   for (const member of members) {
-    const { latestRun, latestUserMessageAt, officeAssignment, officeReport } = member.thread;
-    const status = resolveThreadListStatus(member.thread);
-    const needsYou = threadNeedsYou(status);
-    const busy = status === "working" || status === "preparing" || status === "waiting";
-    if (busy) {
+    const { latestRun, officeAssignment, officeReport } = member.thread;
+    const { working, stopped, needsYou, asks: open } = officeStanding(member.thread);
+    if (working) {
       const startedAt = latestRun?.startedAt ?? latestRun?.requestedAt ?? null;
       const said = officeReport !== undefined && timeOf(officeReport.at) >= timeOf(startedAt);
       const text = said ? officeReport.text : (officeAssignment ?? null);
       doing.push({ ...member, text, at: startedAt });
       continue;
     }
-    // Writing to the thread after its report is how the user answers what it asked.
-    const open =
-      officeReport !== undefined && timeOf(latestUserMessageAt) <= timeOf(officeReport.at)
-        ? officeReport.needsUser
-        : [];
-    if (needsYou || open.length > 0) {
-      const at = needsYou ? (latestRun?.completedAt ?? latestRun?.startedAt) : officeReport?.at;
+    if (needsYou) {
+      const at = stopped ? (latestRun?.completedAt ?? latestRun?.startedAt) : officeReport?.at;
       asks.push({ ...member, text: officeAssignment ?? null, at: at ?? null, asks: open });
     }
     if (officeReport !== undefined && latestRun?.status === "completed") {

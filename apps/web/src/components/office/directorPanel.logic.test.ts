@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { officeIdentityOfThread } from "../../lib/office";
 import { officeAgentKeys } from "../sidebar/officeRooms";
 import { directorPanelData } from "./directorPanel.logic";
+import { officeHeadcount } from "./officePage.logic";
 
 const environmentId = EnvironmentId.make("mac");
 const at = (minute: number) => `2026-01-10T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -62,6 +63,11 @@ describe("directorPanelData", () => {
       ["raichu-2", ["Approve the deploy"]],
     ]);
     expect(doing).toEqual([]);
+    expect(officeHeadcount(members.map(({ thread }) => thread))).toEqual({
+      people: 4,
+      working: doing.length,
+      needsYou: asks.length,
+    });
     expect(ids(done)).toEqual(["raichu-2", "raichu-10", "raichu-3"]);
   });
 });
