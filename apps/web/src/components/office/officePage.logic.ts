@@ -40,6 +40,8 @@ const NEEDS_YOU: ReadonlySet<ThreadListStatus> = new Set([
   "limited",
 ]);
 
+export const threadNeedsYou = (status: ThreadListStatus) => NEEDS_YOU.has(status);
+
 /** How many of these threads work right now, and how many wait on the user. */
 export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) {
   let working = 0;
@@ -47,7 +49,7 @@ export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) 
   for (const thread of threads) {
     const status = resolveThreadListStatus(thread);
     if (status === "working" || status === "preparing") working += 1;
-    else if (NEEDS_YOU.has(status)) needsYou += 1;
+    else if (threadNeedsYou(status)) needsYou += 1;
   }
   return { people: threads.length, working, needsYou };
 }

@@ -273,7 +273,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { sidebarNestRows, useCollapsedNests } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
-import { officeRoomRows, splitOfficeThreads } from "./sidebar/officeRooms";
+import { officeAgentKeys, officeRoomRows, splitOfficeThreads } from "./sidebar/officeRooms";
 import {
   officeDepartmentOfThread,
   officeDepartmentsIn,
@@ -820,6 +820,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       )
       .map(threadShellKey),
   );
+  const agentKeys = officeAgentKeys(threads, leadKeys, {
+    identityOf: (thread) =>
+      officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId)),
+    isAway: (thread, identity) =>
+      thread.archivedAt !== null ||
+      effectiveSnoozed(thread, { now: preciseNow }) ||
+      (identity.kind !== "agent" && thread.settledOverride === "settled"),
+  });
   const overrideDroppedThread = resolveDroppedThread(optimisticDrop, workingShelfEnabled);
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
@@ -827,6 +835,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     now: preciseNow,
     scopedProjectKeys,
     delegatedUnderParent,
+    listedKeys: agentKeys,
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
@@ -835,7 +844,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     inboxReturnAt: inboxObservation.returnedAt,
     // Pinned, so every open thread under the lead lists with it. The split below takes them out.
     overrideThread: (thread, threadKey) =>
-      leadKeys.has(threadKey)
+      leadKeys.has(threadKey) || agentKeys.has(threadKey)
         ? { section: "pinned", thread }
         : (overrideDroppedThread?.(thread, threadKey) ?? null),
   });
@@ -1276,7 +1285,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+      : scopedThreadKey(
+          resolveListedAncestorThreadRef(
+            routeThreadRef,
+            threads,
+            (thread) =>
+              thread.nestedUnderThreadId != null &&
+              officeIdentityOfThread(
+                thread,
+                officeDepartmentsIn(serverConfigs, thread.environmentId),
+              )?.kind === "agent",
+          ),
+        );
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1543,7 +1563,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const officeCustomers = officeCustomersByDirector(
     threads,
     officeIdentity,
-    (key) => !settledThreadKeys.has(key) && !snoozedThreadKeys.has(key),
+    (thread) =>
+      thread.settledOverride !== "settled" && !snoozedThreadKeys.has(threadShellKey(thread)),
   );
   const nestedLists = [
     officeThreads,
@@ -4127,7 +4148,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           variantAction={
                             section === "snoozed"
                               ? "unsnooze"
-                              : section === "settled"
+                              : section === "settled" || thread.settledOverride === "settled"
                                 ? "unsettle"
                                 : null
                           }

@@ -73,6 +73,49 @@ export function officeRoomRows(
   );
 }
 
+/**
+ * The agents whose directors lead up to a trainer, by thread key. An agent keeps its desk once its
+ * work is settled, and when another agent launched it, so the list shows it either way.
+ */
+export function officeAgentKeys<
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "nestedUnderThreadId">,
+>(
+  threads: readonly T[],
+  leadKeys: ReadonlySet<string>,
+  input: {
+    readonly identityOf: (thread: T) => OfficeIdentity | null;
+    /** Archived threads left the office, and a thread put away takes the agents under it along. */
+    readonly isAway: (thread: T, identity: OfficeIdentity) => boolean;
+  },
+): ReadonlySet<string> {
+  const agentKeys = new Set<string>();
+  if (leadKeys.size === 0) return agentKeys;
+  const members = new Map(
+    threads.flatMap((thread) => {
+      const identity = input.identityOf(thread);
+      return identity === null || input.isAway(thread, identity)
+        ? []
+        : [
+            [
+              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+              { kind: identity.kind, parentKey: nestedParentKey(thread) },
+            ] as const,
+          ];
+    }),
+  );
+  for (const [key, { kind }] of members) {
+    if (kind !== "agent") continue;
+    const seen = new Set<string>();
+    let above: string | null = key;
+    while (above !== null && !seen.has(above) && !leadKeys.has(above)) {
+      seen.add(above);
+      above = members.get(above)?.parentKey ?? null;
+    }
+    if (above !== null && leadKeys.has(above)) agentKeys.add(key);
+  }
+  return agentKeys;
+}
+
 /** Takes the leads and every thread under them out of a list, at any depth. */
 export function splitOfficeThreads(
   threads: readonly EnvironmentThreadShell[],

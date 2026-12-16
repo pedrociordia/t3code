@@ -300,6 +300,7 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
+import { officeIdentityOfThread, useOfficeDepartments } from "../lib/office";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
@@ -358,6 +359,7 @@ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
+import { DirectorPanel } from "./office/DirectorPanel";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1937,6 +1939,15 @@ export default function ChatView(props: ChatViewProps) {
       }) as const,
   );
   const timelineEntries = isServerThread ? serverTimelineEntries : draftTimelineEntries;
+  const officeDepartments = useOfficeDepartments(serverThread?.environmentId ?? null);
+  const directorThread = embedded ? null : serverThread;
+  const officeIdentity =
+    directorThread === null ? null : officeIdentityOfThread(directorThread, officeDepartments);
+  const directorIdentity = officeIdentity?.kind === "agent" ? null : officeIdentity;
+  const directorPanelFills =
+    directorIdentity !== null &&
+    timelineEntries.length === 0 &&
+    (!threadDetailLoading || directorThread?.itemCount === 0);
   const readPromptHistory = createPromptHistoryReader({
     threadRef: isServerThread ? routeThreadDetailRef : null,
     entries: timelineEntries,
@@ -4134,6 +4145,16 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              {directorThread === null || directorIdentity === null ? null : (
+                <DirectorPanel
+                  key={directorThread.id}
+                  thread={directorThread}
+                  identity={directorIdentity}
+                  departments={officeDepartments}
+                  fills={directorPanelFills}
+                  bottomInset={composerReservedHeight}
+                />
+              )}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}
@@ -4245,9 +4266,11 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  hideEmptyPlaceholder={
+                    isDraftHeroState || threadDetailLoading || directorPanelFills
+                  }
                   emptyPlaceholderInset={composerReservedHeight}
-                  topFadeEnabled={!hasTimelineTopBanner}
+                  topFadeEnabled={!hasTimelineTopBanner && directorIdentity === null}
                   {...(threadHistoryControls === undefined
                     ? {}
                     : { historyControls: threadHistoryControls })}
