@@ -7,6 +7,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { fullestUsageWindow } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -49,24 +50,6 @@ function canTakeTurn(candidate: AccountRotationCandidate): boolean {
   );
 }
 
-/** The most used live window that meters this model. */
-function usedPercentForModel(
-  provider: Pick<ServerProvider, "usageLimits">,
-  model: string,
-  nowMs: number,
-): number {
-  let used = 0;
-  for (const window of provider.usageLimits?.windows ?? []) {
-    if (window.modelIds !== undefined && !window.modelIds.includes(model)) continue;
-    if (window.providerIds !== undefined && !window.providerIds.includes(model.split("/")[0] ?? ""))
-      continue;
-    const resetMs = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
-    if (Number.isFinite(resetMs) && resetMs <= nowMs) continue;
-    used = Math.max(used, window.usedPercent);
-  }
-  return used;
-}
-
 /** The listed instance a turn should move to, or undefined to stay on the current one. */
 export function accountRotationTarget(input: {
   readonly settings: AccountRotationSettings;
@@ -86,7 +69,8 @@ export function accountRotationTarget(input: {
   const groupKey = current?.continuation?.groupKey;
   if (current === undefined || groupKey === undefined) return undefined;
   const belowThreshold = (candidate: AccountRotationCandidate) =>
-    usedPercentForModel(candidate, selection.model, nowMs) < settings.thresholdPercent;
+    (fullestUsageWindow(candidate.usageLimits, selection.model, nowMs)?.usedPercent ?? 0) <
+    settings.thresholdPercent;
   if (
     limited?.has(current.instanceId) !== true &&
     (!hasUsageData(current.usageLimits) || belowThreshold(current))

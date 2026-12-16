@@ -8070,6 +8070,9 @@
   "3cfff9baf0809826": "Pedido de convidado",
   "fdfb7966ab932a7c": "Resposta necessária",
   "c14ef1651db95d7f": "Abrir thread",
+  "775097730b0ec09d": ["Alternado para ", ["account"]],
+  "efae532b21609586": [["account"], " atingiu o limite de uso."],
+  "284273fcfaf53bb4": [["account"], " usou ", ["percent"], "% do limite."],
   "70bdebaa3d291d3b": "Thread indisponível",
   "f3de0e2fedbaace6": "Não foi possível carregar este thread",
   "a351ebbdcf1a3f7a": "Esta thread está em um ambiente ao qual este app não está conectado.",
@@ -21409,6 +21412,7 @@
     ["waiting"],
     " esperando você"
   ],
+  "8ada7cc9b9a57c3b": "Uso semanal por conta",
   "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
   "0cd489026943cd59": "Início do PolarDex",

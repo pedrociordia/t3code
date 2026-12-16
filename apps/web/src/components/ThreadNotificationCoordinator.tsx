@@ -5,6 +5,7 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -14,6 +15,7 @@ import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
 import {
+  ArrowRightLeftIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   MessageCircleQuestionIcon,
@@ -23,6 +25,7 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
+import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
@@ -33,6 +36,7 @@ import {
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
+import { type AccountSwitch, resolveAccountSwitch } from "./accountSwitch.logic";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import {
   resolveThreadListStatus,
@@ -46,6 +50,7 @@ import {
 } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
+import { openUsageLimits } from "./usage/UsageRow";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectSnapshots,
@@ -67,9 +72,14 @@ type ToastId = ReturnType<typeof toastManager.add>;
 interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
+  /** Every thread's last shell, including the nested ones that never notify on their own. */
+  shells: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
   reconnecting: boolean;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
+
+/** How long one announced switch stands for the next ones when the account has no refill time. */
+const SWITCH_REPEAT_MS = 60 * 60_000;
 
 /**
  * Turns thread status transitions in every connected environment into sounds, in-app toasts,
@@ -292,11 +302,94 @@ export function startThreadNotifications(
     }
   };
 
+  // Every thread on a full account moves as it starts its next turn; the first one says it for all.
+  const announcedSwitches = new Map<string, number>();
+  const presentAccountSwitch = ({ from, to, usedPercent }: AccountSwitch, m: MessageResolver) => {
+    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
+    const fromName = resolveProviderInstanceDisplayName(from);
+    const title = m(msg`Switched to ${{ account: resolveProviderInstanceDisplayName(to) }}`);
+    const description =
+      usedPercent === null
+        ? m(msg`${{ account: fromName }} reached its usage limit.`)
+        : m(msg`${{ account: fromName }} has used ${{ percent: usedPercent }}% of its limit.`);
+    const openUsage = () => {
+      openUsageLimits();
+      void router.navigate({ to: "/usage" });
+    };
+    const watching = document.visibilityState === "visible" && document.hasFocus();
+    if (inAppNotificationsEnabled && watching) {
+      const toastId: ToastId = toastManager.add({
+        type: "info",
+        title,
+        description,
+        data: {
+          hideCopyButton: true,
+          leadingIcon: <ArrowRightLeftIcon aria-hidden className="size-4 text-info-foreground" />,
+        },
+        actionProps: {
+          children: m(msg("Open usage")),
+          onClick: () => {
+            toastManager.close(toastId);
+            openUsage();
+          },
+        },
+      });
+      return;
+    }
+    if (
+      !hasDesktopNotifications(notificationMode) ||
+      watching ||
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted"
+    )
+      return;
+    try {
+      const notification = new Notification(title, { body: description, silent: true });
+      notification.addEventListener("click", () => {
+        notification.close();
+        window.focus();
+        void window.desktopBridge?.revealWindow().catch(() => undefined);
+        openUsage();
+      });
+    } catch {
+      // Some browsers expose Notification but reject desktop presentation.
+    }
+  };
+  const observeAccountSwitches = (
+    environmentId: EnvironmentId,
+    entry: WatchedEnvironment,
+    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  ) => {
+    const previous = entry.shells;
+    entry.shells = new Map(threads.map((thread) => [thread.id, thread]));
+    const now = Date.now();
+    for (const next of threads) {
+      const prior = previous.get(next.id);
+      if (prior === undefined || prior.providerInstanceId === next.providerInstanceId) continue;
+      const settings = registry.get(serverEnvironment.settingsValueAtom(environmentId));
+      const providers = registry.get(serverEnvironment.providersValueAtom(environmentId));
+      if (settings === null || providers === null) return;
+      const change = resolveAccountSwitch({
+        prior,
+        next,
+        rotation: settings.accountRotation,
+        providers,
+        nowMs: now,
+      });
+      if (change === null) continue;
+      const key = JSON.stringify([environmentId, change.from.instanceId, change.to.instanceId]);
+      if ((announcedSwitches.get(key) ?? 0) > now) continue;
+      announcedSwitches.set(key, change.refillsAtMs ?? now + SWITCH_REPEAT_MS);
+      void getMessages().then((m) => presentAccountSwitch(change, m));
+    }
+  };
+
   const observeThreads = (
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
     threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   ) => {
+    observeAccountSwitches(environmentId, entry, threads);
     const previous = entry.previous;
     const next = new Map<ThreadId, NotificationState>();
     // A parent here also hears of what its tasks on linked environments ask.
@@ -381,6 +474,7 @@ export function startThreadNotifications(
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
     const entry: WatchedEnvironment = {
       previous: new Map(),
+      shells: new Map(),
       reconnecting: false,
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
