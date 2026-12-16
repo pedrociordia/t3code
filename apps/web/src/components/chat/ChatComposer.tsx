@@ -415,6 +415,12 @@ export interface ChatComposerHandle {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
+  /** Starts an answer about another thread, about a line of it, or about a line of this one. */
+  citeThread: (citation: {
+    thread: ScopedThreadRef | null;
+    title: string;
+    quote: string | null;
+  }) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
@@ -4157,6 +4163,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
         setComposerDraftReplyTo(composerDraftTarget, response);
         focusComposer();
+        return true;
+      },
+      citeThread: ({ thread, title, quote }) => {
+        // An open question owns the composer, and its answer would not carry the thread.
+        if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
+        const record = thread === null ? null : threadContextRecord(thread, title);
+        const citation = [
+          record === null ? null : formatInlineContextReference(threadContextReference(record)),
+          quote === null ? null : gt`“${{ quote }}”`,
+        ]
+          .filter((part) => part !== null)
+          .join(" ");
+        if (promptRef.current.trimEnd().endsWith(citation)) {
+          focusComposer();
+          return true;
+        }
+        if (!insertComposerTextAtEndStable(`${citation} `, { ensureLeadingBoundary: true }))
+          return false;
+        if (record !== null)
+          addComposerDraftThreadContexts(attachmentDraftTarget, [record], {
+            appendReference: false,
+          });
         return true;
       },
       openModelPicker: openModelPickerStable,

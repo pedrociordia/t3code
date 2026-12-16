@@ -1,4 +1,8 @@
-import type { OfficeSettings, OrchestrationV2AppThread } from "@t3tools/contracts";
+import {
+  OFFICE_RECOMMENDED_SKILLS,
+  type OfficeSettings,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts";
 import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { type ResolvedOfficeSeat, resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 
@@ -51,15 +55,22 @@ const workerInstructions = (department: string, superiorThreadId: string | null)
   "- Work that belongs to another department goes back to whoever you report to.",
 ];
 
+const skillList = (skills: ReadonlyArray<string>) =>
+  skills.map((skill) => `\`${plainLine(skill).replaceAll("`", "")}\``).join(", ");
+
 function officeInstructions(
   seat: ResolvedOfficeSeat,
   office: OfficeSettings,
   superiorThreadId: string | null,
 ): string {
   const name = seat.department === null ? "assigned" : plainLine(seat.department.name);
-  const skills = (seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []))
-    .map((skill) => `\`${plainLine(skill).replaceAll("`", "")}\``)
-    .join(", ");
+  const own = seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []);
+  const skills = skillList(own);
+  const toolbox = skillList(
+    (OFFICE_RECOMMENDED_SKILLS[seat.department?.id ?? ""] ?? []).filter(
+      (skill) => !own.includes(skill),
+    ),
+  );
   const rules =
     seat.role === "lead"
       ? leadInstructions()
@@ -72,7 +83,14 @@ function officeInstructions(
     ...(skills === ""
       ? []
       : [
-          `Before anything else in a new conversation, load these skills if you have them: ${skills}. They hold this seat's rules and tools; also load any other skill of the department a task calls for.`,
+          `Before anything else in a new conversation, load these skills if you have them: ${skills}. They hold this seat's rules and tools.`,
+        ]),
+    ...(toolbox === ""
+      ? []
+      : [
+          seat.role === "director"
+            ? `Skills of this department, if you have them: ${toolbox}. Name in each brief the ones its task calls for.`
+            : `Skills of this department, if you have them: ${toolbox}. Load the one a task calls for before doing that part by hand.`,
         ]),
     ...rules.slice(1),
   ].join("\n");
