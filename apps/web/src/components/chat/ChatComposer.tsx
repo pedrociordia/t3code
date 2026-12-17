@@ -266,6 +266,7 @@ import {
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { composerSkillReplacement } from "../../providerSkillSearch";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
@@ -2579,7 +2580,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "skill") {
-      const replacement = `$${item.skill.name} `;
+      if (
+        !composerMenuItemsRef.current.some(
+          (candidate) =>
+            candidate.type === "skill" &&
+            candidate.id === item.id &&
+            candidate.skill.path === item.skill.path,
+        )
+      )
+        return;
+      const replacement = composerSkillReplacement(item.skill, item.provider);
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,

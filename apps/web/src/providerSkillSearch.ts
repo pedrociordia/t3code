@@ -1,5 +1,9 @@
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import {
+  codexSkillToken,
+  formatProviderSkillDisplayName,
+  SKILL_ORIGIN_SEPARATOR,
+} from "@t3tools/shared/inlineSkills";
+import type { ProviderDriverKind, ServerProviderSkill } from "@t3tools/contracts";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,
@@ -107,4 +111,28 @@ export function searchProviderSkills(
   }
 
   return ranked.map((entry) => entry.item);
+}
+
+export function composerSkillItem(
+  provider: ProviderDriverKind,
+  skill: ServerProviderSkill,
+  slash: boolean,
+  fallback: string,
+) {
+  return {
+    id: `skill:${provider}:${skill.name}`,
+    type: "skill" as const,
+    provider,
+    skill,
+    label: slash ? `/skill:${skill.name}` : formatProviderSkillDisplayName(skill),
+    description: skill.shortDescription ?? skill.description ?? fallback,
+  };
+}
+
+export function composerSkillReplacement(skill: ServerProviderSkill, provider: ProviderDriverKind) {
+  const name =
+    provider === "codex" && !skill.name.includes(SKILL_ORIGIN_SEPARATOR)
+      ? codexSkillToken(skill)
+      : skill.name;
+  return `$${name} `;
 }

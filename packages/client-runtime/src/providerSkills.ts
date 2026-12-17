@@ -1,3 +1,4 @@
+import { codexSkillToken, formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
   type EnvironmentId,
   isProviderWorkspaceSnapshotCurrent,
@@ -160,11 +161,49 @@ export function isSkillReloadCommand(prompt: string): boolean {
   return SKILL_RELOAD_COMMANDS.has(prompt.trim().toLowerCase());
 }
 
+const choicesBySnapshot = new WeakMap<ServerProvider["skills"], ServerProvider["skills"]>();
+
+function codexSkillChoices(skills: ServerProvider["skills"]) {
+  const cached = choicesBySnapshot.get(skills);
+  if (cached) return cached;
+  const paths = new Map<string, string>();
+  const collisions = new Set<string>();
+  for (const skill of skills) {
+    const key = providerSkillSearchText(skill.name.trim());
+    if (paths.has(key) && paths.get(key) !== skill.path) collisions.add(key);
+    paths.set(key, skill.path);
+  }
+  const choices =
+    collisions.size === 0
+      ? skills
+      : skills.map((skill) => {
+          if (!collisions.has(providerSkillSearchText(skill.name.trim()))) return skill;
+          const name = codexSkillToken(skill);
+          const path = normalizePathSeparators(skill.path);
+          const origin = path.includes("/.agents/skills/synced/")
+            ? "synced"
+            : path.includes("/.agents/skills/")
+              ? "local"
+              : resolveProviderSkillSourceKind(skill);
+          const label = origin + " " + name.slice(-8);
+          return {
+            ...skill,
+            name,
+            displayName: label + " · " + formatProviderSkillDisplayName(skill),
+            shortDescription:
+              skill.name + " · " + (skill.shortDescription ?? skill.description ?? label),
+          };
+        });
+  choicesBySnapshot.set(skills, choices);
+  return choices;
+}
+
 export function resolveProviderSkillsForCwd(
   provider: ServerProvider,
   cwd: string | null | undefined,
 ): ServerProvider["skills"] {
-  return resolveProviderWorkspaceSnapshot(provider, cwd)?.skills ?? provider.skills;
+  const skills = resolveProviderWorkspaceSnapshot(provider, cwd)?.skills ?? provider.skills;
+  return provider.driver === "codex" ? codexSkillChoices(skills) : skills;
 }
 
 export function resolveProviderSlashCommandsForCwd(

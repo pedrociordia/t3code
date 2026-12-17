@@ -3368,6 +3368,10 @@ export const layer: Layer.Layer<
         message: {
           messageId: message.id,
           text: userText,
+          ...(session.driver === "codex" &&
+          (userText !== message.text || providerMessage.id !== message.id)
+            ? { skillSourceText: providerMessage.id === message.id ? message.text : "" }
+            : {}),
           attachments: promptAttachments,
           ...(carriedSteerMessageIds.length === 0 ? {} : { carriedSteerMessageIds }),
           createdBy: message.createdBy,

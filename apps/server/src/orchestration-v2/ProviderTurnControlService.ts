@@ -446,6 +446,9 @@ export const layer: Layer.Layer<
               ...(appContext.length === 0 ? {} : { appContext }),
               message: {
                 messageId: message.id,
+                ...(loaded.session.value.driver === "codex"
+                  ? { skillSourceText: message.text }
+                  : {}),
                 text: withMessageSenderNote(
                   message,
                   projectComposerContextForProvider({
