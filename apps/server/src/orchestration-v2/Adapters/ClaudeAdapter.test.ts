@@ -8560,6 +8560,49 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         );
       }).pipe(Effect.provide(layerAdapterTest)),
   );
+
+  it.effect("keeps a late continuation open while the last wake it drains is still running", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const earlierText = "EARLIER_WAKE_DONE";
+      const wakeAttempt = RunAttemptId.make("attempt-claude-late-continuation-2");
+
+      yield* h.startTurn("Run the build in the background.");
+      yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+      yield* h.awaitTerminal(1);
+
+      // The continuation queues behind a run that stays open, so Claude finishes one wake
+      // and opens another before the continuation starts.
+      yield* h.claude.emitAll([
+        wakeNotification,
+        wakeTurnInit,
+        F.assistantText(earlierText),
+        F.result({ result: earlierText, origin: { kind: "task-notification" } }),
+        F.init(),
+      ]);
+      yield* h.claude.emitAndWait(F.assistantText("Checking the pages again."));
+      assert.lengthOf(h.continuationRequests, 1);
+
+      yield* h.startWakeTurn("Background task completed.", {
+        attemptId: wakeAttempt,
+        providerTurnOrdinal: 2,
+      });
+
+      yield* h.claude.emitAndWait(wakeAssistant);
+      assert.lengthOf(h.harness.terminals(), 1);
+      yield* h.claude.emitAndWait(wakeResult);
+      assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+      assert.isTrue(
+        h.harness
+          .eventsOf("message.updated")
+          .some(
+            (e) =>
+              e.message.runId === RunId.make(`run-${wakeAttempt}`) &&
+              e.message.text === WAKE_ASSISTANT_TEXT,
+          ),
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter subagents, workflows & native goals", () => {
