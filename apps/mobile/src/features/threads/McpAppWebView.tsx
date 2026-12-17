@@ -18,6 +18,7 @@ import {
   mcpAppAllowAttribute,
   mcpAppFileName,
   mcpAppReferencesEqual,
+  mcpAppToolNeedsApproval,
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
@@ -216,6 +217,7 @@ export function ThreadMcpApp(props: {
     conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
   const live = {
     awaitingUser,
+    runtimeMode: conversation?.runtimeMode,
     theme,
     props,
     callTool,
@@ -328,7 +330,7 @@ export function ThreadMcpApp(props: {
         if (!info.value.callable)
           throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
         if (
-          !info.value.readOnly &&
+          mcpAppToolNeedsApproval(info.value, latest.current.runtimeMode) &&
           !(await confirm(
             m(msg`Allow ${{ server: app.server }} to run ${{ tool: info.value.title ?? name }}?`),
             JSON.stringify(args, null, 2),

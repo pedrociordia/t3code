@@ -9,6 +9,7 @@ import {
   type McpAppHost,
   type McpAppHostContext,
 } from "@t3tools/client-runtime/mcp-apps";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   clampMcpAppHeight,
@@ -17,6 +18,7 @@ import {
   MCP_APP_MAX_HEIGHT,
   mcpAppAllowAttribute,
   mcpAppFileName,
+  mcpAppToolNeedsApproval,
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
@@ -303,7 +305,10 @@ export function McpAppFrame(props: {
         if (info._tag !== "Success") throw commandFailure(info);
         if (!info.value.callable)
           throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
-        if (!info.value.readOnly) {
+        const conversation = readThreadShell(
+          scopeThreadRef(environmentId, readLive().props.conversationThreadId),
+        );
+        if (mcpAppToolNeedsApproval(info.value, conversation?.runtimeMode)) {
           const approved = await ask(
             `${m(msg`Allow ${{ server: app.server }} to run ${{ tool: info.value.title ?? name }}?`)}\n${JSON.stringify(args, null, 2)}`,
           );
