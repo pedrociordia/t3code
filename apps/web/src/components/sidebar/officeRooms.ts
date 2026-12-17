@@ -1,7 +1,10 @@
 import type { ProjectIconColor } from "@t3tools/contracts";
 import { nestedParentKey } from "@t3tools/client-runtime/state/thread-nesting";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  isOfficeAuxiliary,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 
 import { officeStanding } from "../office/officePage.logic";
@@ -148,21 +151,29 @@ export function officeTeamStandings(
 ): ReadonlyMap<string, OfficeTeamStanding> {
   const standings = new Map<string, OfficeTeamStanding>();
   if (directorKeys.size === 0) return standings;
-  const parentKeys = new Map(
-    threads.map(
-      (thread) =>
-        [
-          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-          nestedParentKey(thread),
-        ] as const,
-    ),
-  );
+  // Attribute activity through the execution chain. An inherited visual nest
+  // is never a fallback for a missing launcher, even after a reconnect.
+  const keyOf = (thread: EnvironmentThreadShell) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const parentKeys = new Map<string, string | null>();
   for (const thread of threads) {
-    if (thread.archivedAt !== null || nestedParentKey(thread) === null) continue;
+    if (thread.archivedAt !== null) continue;
+    const parent = thread.lineage?.parentThreadId;
+    parentKeys.set(
+      keyOf(thread),
+      thread.source && isOfficeAuxiliary(thread.source)
+        ? parent == null
+          ? null
+          : scopedThreadKey(scopeThreadRef(thread.environmentId, parent))
+        : nestedParentKey(thread),
+    );
+  }
+  for (const thread of threads) {
+    let above = parentKeys.get(keyOf(thread)) ?? null;
+    if (above === null) continue;
     const { working, stopped } = officeStanding(thread);
     if (!working && !stopped) continue;
     const seen = new Set<string>();
-    let above = nestedParentKey(thread);
     while (above !== null && !seen.has(above) && !directorKeys.has(above)) {
       seen.add(above);
       above = parentKeys.get(above) ?? null;

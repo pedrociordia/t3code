@@ -6,6 +6,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -46,6 +47,8 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useDescendantSubagentShells,
+  useQuietThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -60,6 +63,8 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { officeFamilyFixture } from "./office/officeFamily.test-fixtures";
+import { ThreadSubagentsPanel } from "./chat/ThreadSubagentsPanel";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -69,6 +74,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
+vi.mock("./ThreadRouteView", () => ({ useOpenThreadFamily: vi.fn() }));
 vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
@@ -1796,3 +1802,136 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     document.documentElement.classList.remove("dark");
   }
 });
+
+it.each([
+  ["light", 390],
+  ["dark", 390],
+  ["light", 1440],
+  ["dark", 1440],
+] as const)(
+  "shows only office seats and opens finished descendants from their owner in %s at %i",
+  async (theme, width) => {
+    using stack = new DisposableStack();
+    const narrow = width === 390;
+    await page.viewport(width, narrow ? 844 : 940);
+    applyThemePalette(POKEDEX_THEME.id, theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    const css = document.createElement("style");
+    css.textContent = appCss;
+    document.head.append(css);
+    const fixture = officeFamilyFixture(narrow);
+    const { environment, owner, peer, director, lead, other, all, helpers, family } = fixture;
+    const byId = (id: string) => all.find((t) => t.id === id) ?? null;
+    vi.mocked(useQuietThreadShells).mockReturnValue(all);
+    vi.mocked(useQuietThreadShell).mockImplementation((ref) => (ref ? byId(ref.threadId) : null));
+    vi.mocked(readThreadShell).mockImplementation((ref) => byId(ref.threadId));
+    vi.mocked(useDescendantSubagentShells).mockImplementation((ref) =>
+      ref?.threadId === owner.id ? family.map((t) => t.source) : [],
+    );
+    vi.mocked(useProjects).mockReturnValue([project("Office")]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          environment,
+          {
+            environment: { capabilities: { office: true } },
+            settings: {
+              ...DEFAULT_CLIENT_SETTINGS,
+              office: { departments: DEFAULT_OFFICE_DEPARTMENTS },
+            },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      css.remove();
+      document.documentElement.classList.remove("dark");
+      applyThemePalette(POKEDEX_THEME.id, "light");
+      for (const mock of [
+        useQuietThreadShells,
+        useQuietThreadShell,
+        readThreadShell,
+        useDescendantSubagentShells,
+        useProjects,
+        useServerConfigs,
+      ])
+        vi.mocked(mock).mockReset();
+    });
+    const root = createRootRoute({
+      component: function OfficeFixture() {
+        const path = useRouterState({ select: (s) => s.location.pathname });
+        const inside = path === "/local/owner";
+        return (
+          <SidebarProvider>
+            <div hidden={inside && narrow} className="h-dvh w-80 shrink-0 overflow-hidden">
+              <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+            </div>
+            {inside && (
+              <div className="h-dvh w-full max-w-md min-w-0">
+                <ThreadSubagentsPanel threadRef={scopeThreadRef(environment, owner.id)} />
+              </div>
+            )}
+          </SidebarProvider>
+        );
+      },
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      disableGlobalCatchBoundary: true,
+    });
+    await using screen = await render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+      { router: false },
+    );
+    const row = (thread: typeof owner) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(environment, thread.id))}"]:not([inert] *)`,
+      );
+    const onlySeats = () => expect(helpers.filter((t) => row(t)).map((t) => t.id)).toEqual([]);
+    await vi.waitFor(() => expect(row(lead)).toBeTruthy());
+    expect(row(owner)).toBeNull();
+    onlySeats();
+    await userEvent.click(row(director)!);
+    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    expect(row(peer)).toBeTruthy();
+    onlySeats();
+    expect(all.filter((t) => row(t)).map((t) => t.id)).toEqual(fixture.seats.map((t) => t.id));
+    const finder = page.getByRole("combobox", { name: "Search threads" });
+    await userEvent.fill(finder, "Review");
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelectorAll("#sidebar-thread-search-results [role=option]"),
+      ).toHaveLength(2),
+    );
+    onlySeats();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(row(other)).toBeTruthy());
+    await userEvent.click(row(other)!);
+    await vi.waitFor(() => expect(row(owner)).toBeNull());
+    await userEvent.click(row(director)!);
+    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    await userEvent.click(row(owner)!);
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-subagent-panel-row]")).toHaveLength(
+        family.length,
+      ),
+    );
+    onlySeats();
+    const result = screen.container.querySelector<HTMLElement>(
+      '[data-subagent-panel-row="step-0"]',
+    )!;
+    expect(result.textContent).toContain("Result step-0");
+    result.scrollIntoView({ block: "center" });
+    const open = result.querySelector<HTMLButtonElement>('[aria-label="Open in main view"]')!;
+    open.focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/step-0"));
+    onlySeats();
+  },
+);

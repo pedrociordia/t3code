@@ -797,6 +797,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // through the office and search, never as an independent item under another room.
   const unplacedWorkers: EnvironmentThreadShell[] = [];
   const scoped = threads.filter((t) => {
+    // Older workflow steps can carry the run without the workflowStep flag.
+    if (t.workflowRun != null && officeDepartmentsIn(serverConfigs, t.environmentId).length > 0)
+      return false;
     const key = threadShellKey(t);
     if (
       scopedProjectKeys !== null &&
@@ -1630,9 +1633,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
   const searchCandidates = isSearchingThreads
-    ? filterSearchableThreads(searchableThreads).filter(
-        (thread) => !fixedLeadKeys.has(threadShellKey(thread)),
-      )
+    ? filterSearchableThreads(
+        searchableThreads,
+        (thread) =>
+          thread.office != null &&
+          thread.source.creationSource === "mcp" &&
+          officeIdentity(thread) !== null,
+      ).filter((thread) => !fixedLeadKeys.has(threadShellKey(thread)))
     : searchableThreads;
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
     const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
