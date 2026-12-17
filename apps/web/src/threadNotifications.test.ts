@@ -1,20 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const SOUND_SECONDS = 0.6;
+const SAMPLE_RATE = 8000;
 
-const audio = { currentTime: 0, started: 0 };
+const audio = { currentTime: 0, started: 0, rendered: 0 };
 
 class FakeAudioContext {
   state = "running";
   destination = {};
+  sampleRate = SAMPLE_RATE;
   get currentTime() {
     return audio.currentTime;
   }
   resume() {
     return Promise.resolve();
   }
-  decodeAudioData() {
-    return Promise.resolve({ duration: SOUND_SECONDS });
+  createBuffer(_channels: number, length: number, sampleRate: number) {
+    audio.rendered += 1;
+    const data = new Float32Array(length);
+    return { duration: length / sampleRate, getChannelData: () => data };
   }
   createBufferSource() {
     return {
@@ -37,11 +40,8 @@ beforeEach(() => {
   vi.resetModules();
   audio.currentTime = 0;
   audio.started = 0;
+  audio.rendered = 0;
   vi.stubGlobal("AudioContext", FakeAudioContext);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ arrayBuffer: async () => new ArrayBuffer(0) })),
-  );
 });
 
 afterEach(() => {
@@ -49,13 +49,15 @@ afterEach(() => {
 });
 
 describe("playNotificationSound", () => {
-  it("preloads both sounds on unlock and reuses them for playback", async () => {
-    const { unlockNotificationAudio, playNotificationSound } = await loadUnlocked();
-    expect(fetch).toHaveBeenCalledTimes(2);
-    unlockNotificationAudio();
+  it("renders each chiptune once and lets a burst of one sound play it once", async () => {
+    const { playNotificationSound } = await loadUnlocked();
+    await playNotificationSound("completion", () => true);
     await playNotificationSound("completion", () => true);
     await playNotificationSound("input", () => true);
-    expect(fetch).toHaveBeenCalledTimes(2);
     expect(audio.started).toBe(2);
+    audio.currentTime = 5;
+    await playNotificationSound("completion", () => true);
+    expect(audio.started).toBe(3);
+    expect(audio.rendered).toBe(2);
   });
 });

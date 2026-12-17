@@ -2,9 +2,6 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
-import completionUrl from "./assets/notification-completion.mp3";
-import inputUrl from "./assets/notification-input.mp3";
-
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
   off: msg({ context: "notification setting, no notifications or sound" })`Off`,
@@ -81,22 +78,80 @@ export function setNotificationBadge(count: number) {
   void bridge?.setNotificationBadge({ count, image }).catch(() => undefined);
 }
 
-let audioContext: AudioContext | undefined;
-const buffers = new Map<string, Promise<AudioBuffer>>();
-/** When each sound's current playback ends, on the audio context's clock. */
-const playingUntil = new Map<string, number>();
+type NotificationSound = "completion" | "input";
 
-function loadNotificationBuffer(context: AudioContext, url: string): Promise<AudioBuffer> {
-  let buffer = buffers.get(url);
+// Original chiptunes in the Game Boy's voice: one pulse channel, stepped volume, no samples.
+// [MIDI note or a rest, seconds]
+const CHIPTUNES: Record<
+  NotificationSound,
+  { readonly duty: number; readonly notes: ReadonlyArray<readonly [number | null, number]> }
+> = {
+  // A bright climb that lands an octave up: done.
+  completion: {
+    duty: 0.25,
+    notes: [
+      [72, 0.06],
+      [76, 0.06],
+      [79, 0.06],
+      [84, 0.24],
+    ],
+  },
+  // Two quick double knocks: someone needs you.
+  input: {
+    duty: 0.125,
+    notes: [
+      [81, 0.07],
+      [null, 0.03],
+      [88, 0.09],
+      [null, 0.12],
+      [81, 0.07],
+      [null, 0.03],
+      [88, 0.14],
+    ],
+  },
+};
+const CHIP_GAIN = 0.14;
+const CHIP_EDGE_SECONDS = 0.002;
+
+function renderChiptune(context: BaseAudioContext, sound: NotificationSound): AudioBuffer {
+  const { duty, notes } = CHIPTUNES[sound];
+  const rate = context.sampleRate;
+  const counts = notes.map(([, seconds]) => Math.round(seconds * rate));
+  const buffer = context.createBuffer(
+    1,
+    counts.reduce((sum, count) => sum + count, 0),
+    rate,
+  );
+  const data = buffer.getChannelData(0);
+  const edge = Math.max(1, Math.round(CHIP_EDGE_SECONDS * rate));
+  let offset = 0;
+  notes.forEach(([midi], index) => {
+    const count = counts[index]!;
+    if (midi !== null) {
+      const period = rate / (440 * 2 ** ((midi - 69) / 12));
+      for (let i = 0; i < count; i++) {
+        // The hardware envelope falls in steps, not a smooth fade.
+        const level = CHIP_GAIN * (1 - Math.floor((i / count) * 8) / 12);
+        // A short ramp at each edge keeps the square from clicking on modern speakers.
+        const ramp = Math.min(1, i / edge, (count - i) / edge);
+        data[offset + i] = ((i % period) / period < duty ? 1 : -1) * level * ramp;
+      }
+    }
+    offset += count;
+  });
+  return buffer;
+}
+
+let audioContext: AudioContext | undefined;
+const buffers = new Map<NotificationSound, AudioBuffer>();
+/** When each sound's current playback ends, on the audio context's clock. */
+const playingUntil = new Map<NotificationSound, number>();
+
+function notificationBuffer(context: AudioContext, sound: NotificationSound): AudioBuffer {
+  let buffer = buffers.get(sound);
   if (!buffer) {
-    buffer = fetch(url)
-      .then((response) => response.arrayBuffer())
-      .then((data) => context.decodeAudioData(data))
-      .catch((error: unknown) => {
-        buffers.delete(url);
-        throw error;
-      });
-    buffers.set(url, buffer);
+    buffer = renderChiptune(context, sound);
+    buffers.set(sound, buffer);
   }
   return buffer;
 }
@@ -105,34 +160,20 @@ function loadNotificationBuffer(context: AudioContext, url: string): Promise<Aud
 export function unlockNotificationAudio() {
   // Firefox's dom.webaudio.enabled=false removes AudioContext.
   if (typeof AudioContext === "undefined") return;
-  const firstUnlock = audioContext === undefined;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
-  if (!firstUnlock) return;
-  // Fetch and decode during interaction so the first alert is ready when the thread finishes.
-  for (const url of [completionUrl, inputUrl]) {
-    void loadNotificationBuffer(audioContext, url).catch(() => undefined);
-  }
 }
 
-export async function playNotificationSound(
-  kind: "completion" | "input",
-  shouldPlay: () => boolean,
-) {
+export async function playNotificationSound(sound: NotificationSound, shouldPlay: () => boolean) {
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
-  try {
-    const decoded = await loadNotificationBuffer(context, url);
-    if (!shouldPlay() || context.state !== "running") return;
-    // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
-    if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
-    const source = context.createBufferSource();
-    source.buffer = decoded;
-    source.connect(context.destination);
-    source.start();
-    playingUntil.set(url, context.currentTime + decoded.duration);
-  } catch {
-    // A failed load is retried on the next alert.
-  }
+  if (!shouldPlay()) return;
+  // Coalesce same-sound bursts to avoid clipping; input and completion alerts keep separate slots.
+  if (context.currentTime < (playingUntil.get(sound) ?? 0)) return;
+  const decoded = notificationBuffer(context, sound);
+  const source = context.createBufferSource();
+  source.buffer = decoded;
+  source.connect(context.destination);
+  source.start();
+  playingUntil.set(sound, context.currentTime + decoded.duration);
 }
