@@ -1253,7 +1253,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const narrowOffice = useMediaQuery("(max-width: 44rem)");
   const worker = office?.kind === "agent" ? officeWorkerLabel(office) : null;
   const accessibility = resolveSidebarRowAccessibility({
-    title: worker?.title ?? thread.title,
+    title: worker?.title ?? displayTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: worker ? null : props.projectDisplayName,
     isActive: props.isActive,
