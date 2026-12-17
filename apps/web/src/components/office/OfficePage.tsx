@@ -43,7 +43,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadc
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { OfficeDepartmentDialog } from "./OfficeDepartmentDialog";
 import { OfficeDesk, OfficeEmptyDesk } from "./OfficeDesk";
-import { officeHeadcount } from "./officePage.logic";
+import { officeHeadcount, officeRank } from "./officePage.logic";
 import { openOfficeSeatDialog, type OfficeSeatChoice } from "./OfficeSeatDialog";
 
 /** The window every room has, with the sky of the theme outside. */
@@ -197,13 +197,13 @@ function Room(props: {
   );
 }
 
-const byNumber = (departments: ReadonlyArray<OfficeDepartment>) => {
+const byRankThenNumber = (departments: ReadonlyArray<OfficeDepartment>) => {
   const numberOf = (thread: EnvironmentThreadShell) => {
     const identity = officeIdentityOfThread(thread, departments);
     return identity?.kind === "agent" ? (identity.number ?? Infinity) : 0;
   };
   return (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
-    numberOf(left) - numberOf(right) || 0;
+    officeRank(left) - officeRank(right) || numberOf(left) - numberOf(right) || 0;
 };
 
 export function OfficePage() {
@@ -227,7 +227,7 @@ export function OfficePage() {
     offices[0];
   const environmentId = office?.environmentId ?? null;
   const departments = environmentId === null ? [] : officeDepartmentsIn(configs, environmentId);
-  const threads = officeThreads(shells, environmentId).toSorted(byNumber(departments));
+  const threads = officeThreads(shells, environmentId).toSorted(byRankThenNumber(departments));
   const roster = officeRoster(threads, departments);
   const seated = [
     ...roster.leads,

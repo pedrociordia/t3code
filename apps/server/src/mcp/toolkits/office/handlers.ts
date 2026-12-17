@@ -1,3 +1,4 @@
+import { officeFollowUps } from "@t3tools/shared/officeFollowUps";
 import {
   OfficeDepartment,
   OfficeDepartmentId,
@@ -22,7 +23,7 @@ import * as Schema from "effect/Schema";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { answerTo, changesOffice, planSeat, readOffice } from "../../office.ts";
+import { changesOffice, planSeat, readOffice } from "../../office.ts";
 import { dispatchFailure, newCommandId, readCaller, unavailable } from "../../threadAccess.ts";
 import { OfficeToolkit, type OfficeMember } from "./tools.ts";
 
@@ -49,13 +50,18 @@ const decodeDepartment = Schema.decodeUnknownEffect(OfficeDepartment);
 export const layer = McpToolAccess.toLayer(OfficeToolkit, {
   t3_office_read: McpToolAccess.reads(({ departmentId }) =>
     Effect.gen(function* () {
-      const { threads } = yield* readCaller();
+      const { threads, caller } = yield* readCaller();
       const { office, shells } = yield* readOffice(threads);
       const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const review = officeFollowUps(shells, office.departments, now, performance.timeOrigin).find(
+        (group) => group.director.id === caller?.id,
+      );
+      const reviewIds = new Set(review?.stopped.map((worker) => worker.id));
       const member = (shell: OrchestrationV2ThreadShell) => ({
         threadId: shell.id,
         title: shell.title,
         state: memberState(shell),
+        ...(reviewIds.has(shell.id) && shell.latestRunId ? { reviewRunId: shell.latestRunId } : {}),
         idleDays: Math.max(0, Math.floor((now - DateTime.toEpochMillis(shell.updatedAt)) / DAY_MS)),
       });
       const roster = officeRoster(shells, office.departments);
@@ -102,19 +108,13 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
             title: plan.title,
           })
           .pipe(Effect.mapError(dispatchFailure));
-        const currentParentId = current.nestedUnderThreadId ?? null;
-        const parentThreadId = plan.moved ? (plan.parent?.id ?? null) : currentParentId;
-        const listed =
-          parentThreadId === currentParentId ||
-          (yield* answerTo(threads, {
-            commandId: yield* newCommandId(),
-            threadId,
-            parentThreadId,
-          }));
+        const updated = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(dispatchFailure));
         return {
           threadId,
           title: plan.title,
-          parentThreadId: listed ? parentThreadId : currentParentId,
+          parentThreadId: updated?.nestedUnderThreadId ?? null,
         };
       }).pipe(changesOffice),
   ),
@@ -140,7 +140,7 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
             const seated = [...(room?.directors ?? []), ...(room?.workers ?? [])];
             if (seated.length > 0)
               return yield* invalid(
-                `Archive or move its threads first: ${seated.map(({ title }) => title).join("; ")}.`,
+                `Preserve the department and its occupied seats: ${seated.map(({ title }) => title).join("; ")}.`,
               );
             next = departments.filter((department) => department !== existing);
             if (next.length === 0)

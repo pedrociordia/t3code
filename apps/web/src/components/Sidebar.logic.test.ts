@@ -30,7 +30,6 @@ import {
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
-  resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
   threadGroupDestinations,
   withoutRemovedCheckout,
@@ -585,20 +584,16 @@ describe("Working shelf (beta)", () => {
       marker("pinned-divider"),
       row("a1", "active"),
       row("a2", "active"),
-      marker("working-header"),
-      row("w1", "working"),
       marker("settled-header"),
       row("s1", "settled"),
     ];
 
-    it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
-      expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
+    it("places a pinned row among the active ones", () => {
       expect(resolveSidebarDropTarget(items, "p1", "a2")).toMatchObject({
         section: "active",
         pinnedOrder: [],
         activeOrder: ["a1", "a2", "p1"],
       });
-      expect(resolveSidebarDropVerb("active", "working")).toBeNull();
     });
 
     describe("thread groups", () => {

@@ -67,6 +67,7 @@ const descriptor = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     repositoryIdentity: true,
+    office: false,
     sideChats: true,
     freshContext: true,
     worktreeLaunchWithoutBaseRef: true,
@@ -112,11 +113,12 @@ const makeServerConfig = (
   supportsIssues = false,
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  office = false,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: { ...descriptor.capabilities, issues: supportsIssues, office },
     },
     auth,
     cwd: "/workspace/render",
@@ -232,6 +234,8 @@ function run(
 }
 
 export interface FakeThread {
+  readonly pendingRuntimeRequest?: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
+  readonly officeReport?: OrchestrationV2ThreadShell["officeReport"];
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -318,8 +322,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: thread.pendingRuntimeRequest ?? null,
     latestVisibleMessage: null,
+    ...(thread.officeReport ? { officeReport: thread.officeReport } : {}),
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
     itemCount: thread.items.length,
@@ -604,6 +609,7 @@ const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
 export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
+    readonly office?: boolean;
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
@@ -621,6 +627,7 @@ export function installFakeEnvironment(
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.office,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -639,7 +646,15 @@ export function installFakeEnvironment(
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.origin !== window.location.origin) return realFetch(input, init);
-    if (url.pathname === "/.well-known/t3/environment") return json(encodedDescriptor);
+    if (url.pathname === "/.well-known/t3/environment")
+      return json(
+        options?.office
+          ? {
+              ...encodedDescriptor,
+              capabilities: { ...encodedDescriptor.capabilities, office: true },
+            }
+          : encodedDescriptor,
+      );
     if (url.pathname === "/api/auth/session") {
       return json({
         authenticated: true,

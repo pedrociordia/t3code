@@ -24,6 +24,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -32,6 +33,14 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import {
+  createAttachmentId,
+  createPendingAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  resolveAttachmentPath,
+} from "../../attachmentStore.ts";
+import * as ServerConfig from "../../config.ts";
+import * as AttachmentClaims from "../../orchestration-v2/AttachmentClaims.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import {
   OrchestratorCommandRejectedError,
@@ -534,6 +543,43 @@ it("keeps MCP preference output allowlisted and Unicode-bounded", () => {
     truncated: true,
   });
 });
+
+it.effect("only a staged copy or the target's own attachment can accompany a handoff", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const files = yield* FileSystem.FileSystem;
+    const target = ThreadId.make("worker");
+    const file = (id: string) =>
+      decodeMcpAttachmentInput({
+        type: "file",
+        id,
+        name: "evidence.txt",
+        mimeType: "text/plain",
+        sizeBytes: 4,
+      });
+    const source = yield* file(createAttachmentId("director", "txt")!);
+    const pending = yield* file(createPendingAttachmentId("txt"));
+    const resolve = AttachmentHandlers.resolveAttachmentReferences;
+    const rejected = yield* resolve([source], []).pipe(Effect.flip);
+    expect(rejected.code).toBe("invalid_request");
+    expect(rejected.message).toContain("already belong to the target thread");
+
+    // Exercise intake up to the claim. No message is sent or provider started.
+    const attachments = yield* resolve([pending], []);
+    const claim = AttachmentClaims.claimPendingAttachments({ threadId: target, attachments });
+    expect((yield* claim.pipe(Effect.flip)).message).toContain("attachment not found");
+    const staged = resolveAttachmentPath({ attachmentsDir, attachment: pending })!;
+    yield* files.writeFileString(staged, "test");
+    const { attachments: stored } = yield* claim;
+    expect(stored).toHaveLength(1);
+    const attachment = stored[0]!;
+    expect(parseThreadSegmentFromAttachmentId(attachment.id)).toBe(target);
+    const path = resolveAttachmentPath({ attachmentsDir, attachment })!;
+    expect(yield* files.readFileString(path)).toBe("test");
+    expect(yield* resolve([{ ...attachment, name: "changed.txt" }], stored)).toEqual(stored);
+    expect((yield* resolve([source], stored).pipe(Effect.flip)).code).toBe("invalid_request");
+  }).pipe(Effect.provide(layerCoreSupport())),
+);
 
 it.effect("resolves reused attachment references from stored metadata", () =>
   Effect.gen(function* () {

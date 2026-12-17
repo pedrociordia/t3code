@@ -4,7 +4,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, OfficeDepartment, OfficeSeatRequest } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type OfficeDepartment,
+  OfficeDepartmentId,
+  type OfficeSeatRequest,
+} from "@t3tools/contracts";
 import {
   type OfficeIdentity,
   officeIdentityOf,
@@ -17,6 +22,7 @@ import { Building2Icon } from "lucide-react";
 import { useState } from "react";
 import { create } from "zustand";
 
+import { ensureLocalApi } from "../../localApi";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import {
   OFFICE_DEPARTMENT_PROBLEMS,
@@ -26,6 +32,7 @@ import {
   planSeat,
   readOfficeDepartments,
   useOfficeDepartments,
+  useOfficeLeadSkills,
 } from "../../lib/office";
 import { randomUUID } from "../../lib/utils";
 import { readThreadShells } from "../../state/entities";
@@ -53,6 +60,7 @@ import {
   officeDepartmentDraft,
   readOfficeDepartmentDraft,
 } from "./OfficeDepartmentFields";
+import { OfficeSkillsPicker } from "./OfficeSkillsPicker";
 import { OfficeSpeciesPicker } from "./OfficeSpeciesPicker";
 
 export type OfficeSeatChoice = OfficeSeatRequest["role"] | "department" | "chat";
@@ -90,6 +98,7 @@ export function OfficeSeatDialogHost() {
 }
 
 const NO_REQUEST: Partial<OfficeSeatRequest> = {};
+const LEAD_AREA = { id: OfficeDepartmentId.make("lead"), name: "", instructions: "" };
 
 /** What the form starts from: the thread's seat, or the one picked for the draft. */
 function initialSeat(request: Request, departments: ReadonlyArray<OfficeDepartment>) {
@@ -101,6 +110,7 @@ function initialSeat(request: Request, departments: ReadonlyArray<OfficeDepartme
       species: seat.species,
       task: seat.task ?? "",
       customer: seat.customer ?? "",
+      skills: seat.skills ?? null,
     };
   }
   const seat = resolveOfficeSeat(request.thread, departments);
@@ -111,6 +121,7 @@ function initialSeat(request: Request, departments: ReadonlyArray<OfficeDepartme
     species: identity === null || identity.kind === "trainer" ? undefined : identity.name,
     task: identity?.kind === "agent" ? identity.task : seat === null ? request.thread.title : "",
     customer: identity?.kind === "agent" ? (identity.customer ?? "") : "",
+    skills: request.thread.office?.skills ?? null,
   };
 }
 
@@ -121,9 +132,10 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
   const environmentId =
     request.kind === "thread" ? request.thread.environmentId : request.environmentId;
   const departments = useOfficeDepartments(environmentId);
+  const leadSkills = useOfficeLeadSkills(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const setOffice = useOrchestrationCommand(threadEnvironment.setOffice, { reportFailure: false });
-  const setNest = useOrchestrationCommand(threadEnvironment.setNest, { reportFailure: false });
+
   const [others] = useState(() =>
     officeThreads(readThreadShells(), environmentId).filter((other) => other.id !== thread?.id),
   );
@@ -136,6 +148,8 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
   const [species, setSpecies] = useState(initial.species);
   const [task, setTask] = useState(initial.task);
   const [customer, setCustomer] = useState(initial.customer);
+  /** Null follows the department, or what every lead loads. */
+  const [ownSkills, setOwnSkills] = useState(initial.skills);
   const [draft, setDraft] = useState(() => officeDepartmentDraft(departments));
   const [busy, setBusy] = useState(false);
 
@@ -146,18 +160,21 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
   const defaultSpecies =
     choice === "director" ? department?.directorSpecies : department?.workerSpecies;
   const chosenSpecies = species ?? defaultSpecies;
+  const sharedSkills = choice === "lead" ? leadSkills : (department?.skills ?? []);
+  const skillsArea = choice === "lead" ? LEAD_AREA : department;
 
   const seat: OfficeSeatRequest | null =
     choice === "chat"
       ? null
       : choice === "lead"
-        ? { role: "lead" }
+        ? { role: "lead", skills: ownSkills }
         : choice === "department"
           ? { role: "director", departmentId: added?.department.id }
           : {
               role: choice,
               departmentId: department?.id,
               species: chosenSpecies,
+              skills: ownSkills,
               ...(choice === "worker" ? { task: task.trim(), customer: customer.trim() } : {}),
             };
   const nextDepartments = added === null ? departments : [...departments, added.department];
@@ -191,11 +208,24 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
       });
       return;
     }
+    const prior = resolveOfficeSeat(current, departments);
+    const releaseSeat = latest === null && prior !== null && prior.role !== "worker";
+    if (
+      releaseSeat &&
+      !(await ensureLocalApi().dialogs.confirm(
+        gt`Retire this vacant office seat? Its history stays here. To change the person in charge, keep the same seat.`,
+        { variant: "destructive" },
+      ))
+    ) {
+      setBusy(false);
+      return;
+    }
     const saved = await setOffice({
       environmentId,
       input: {
         threadId: current.id,
         office: latest?.seat ?? null,
+        ...(releaseSeat ? { releaseSeat: true as const } : {}),
         title: latest?.title ?? officeLeaveTitle(current.title),
       },
     });
@@ -210,22 +240,6 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
           gt`Check the connection and try again.`,
       });
       return;
-    }
-    const parentThreadId = latest?.parent?.id ?? null;
-    const moved = latest?.moved ?? resolveOfficeSeat(current, departments) !== null;
-    if (moved && parentThreadId !== (current.nestedUnderThreadId ?? null)) {
-      const nested = await setNest({
-        environmentId,
-        input: { threadId: current.id, parentThreadId },
-      });
-      if (nested._tag === "Failure" && !isAtomCommandInterrupted(nested)) {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not move the thread`,
-          description:
-            thrownErrorMessage(squashAtomCommandFailure(nested), m) ?? gt`An error occurred.`,
-        });
-      }
     }
     close();
   };
@@ -317,6 +331,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
                 onValueChange={(value) => {
                   setChoice(value as OfficeSeatChoice);
                   setSpecies(value === initial.choice ? initial.species : undefined);
+                  setOwnSkills(value === initial.choice ? initial.skills : null);
                 }}
               >
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -375,6 +390,7 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
                         if (value === null) return;
                         setPicked(value);
                         setSpecies(undefined);
+                        setOwnSkills(value === initial.departmentId ? initial.skills : null);
                       }}
                     >
                       <SelectTrigger aria-label={gt`Department`}>
@@ -398,17 +414,53 @@ function OfficeSeatDialog({ request, close }: { request: Request; close: () => v
                       </SelectPopup>
                     </Select>
                   </Label>
-                  {department === undefined || chosenSpecies === undefined ? null : (
-                    <OfficeSpeciesPicker
-                      key={`${choice}:${department.id}`}
-                      label={gt`Pokémon`}
-                      value={chosenSpecies}
-                      family={department.directorSpecies}
-                      onChange={setSpecies}
-                    />
-                  )}
                 </>
               ) : null}
+              {skillsArea === undefined || choice === "department" || choice === "chat" ? null : (
+                <OfficeSkillsPicker
+                  key={`skills:${choice}:${skillsArea.id}`}
+                  environmentId={environmentId}
+                  department={skillsArea}
+                  hint={
+                    ownSkills !== null ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="link"
+                        onClick={() => setOwnSkills(null)}
+                      >
+                        {choice === "lead"
+                          ? gt`Go back to the usual ones`
+                          : gt`Go back to the department's`}
+                      </Button>
+                    ) : choice === "lead" ? (
+                      gt`The usual ones of the office lead.`
+                    ) : (
+                      gt`The department's. Change them for this seat only.`
+                    )
+                  }
+                  value={ownSkills ?? sharedSkills}
+                  onChange={(next) =>
+                    setOwnSkills(
+                      next.length === sharedSkills.length &&
+                        next.every((skill) => sharedSkills.includes(skill))
+                        ? null
+                        : next,
+                    )
+                  }
+                />
+              )}
+              {(choice !== "worker" && choice !== "director") ||
+              department === undefined ||
+              chosenSpecies === undefined ? null : (
+                <OfficeSpeciesPicker
+                  key={`species:${choice}:${department.id}`}
+                  label={gt`Pokémon`}
+                  value={chosenSpecies}
+                  family={department.directorSpecies}
+                  onChange={setSpecies}
+                />
+              )}
               <div aria-live="polite" className="min-h-10">
                 {problem !== null ? (
                   <p className="text-destructive-foreground text-sm">{problem}</p>

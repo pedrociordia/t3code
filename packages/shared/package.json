@@ -53,6 +53,10 @@
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"
     },
+    "./officeFollowUps": {
+      "types": "./src/officeFollowUps.ts",
+      "import": "./src/officeFollowUps.ts"
+    },
     "./officeIdentity": {
       "types": "./src/officeIdentity.ts",
       "import": "./src/officeIdentity.ts"

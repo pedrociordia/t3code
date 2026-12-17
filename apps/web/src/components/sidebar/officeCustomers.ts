@@ -1,3 +1,4 @@
+import { officeWorkerLabel } from "./officeRooms";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { nestedParentKey } from "@t3tools/client-runtime/state/thread-nesting";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
@@ -27,6 +28,8 @@ export function officeCustomersByDirector(
   const customers = new Map<string, Set<string>>();
   for (const [key, { thread, identity, parentKey }] of members) {
     if (identity.kind !== "agent" || identity.customer === null || !isOpen(thread)) continue;
+    const project = officeWorkerLabel(identity).project;
+    if (!project) continue;
     // An agent can launch agents of its own, so its director may be several threads up.
     const seen = new Set([key]);
     let directorKey = parentKey;
@@ -37,7 +40,7 @@ export function officeCustomersByDirector(
     }
     if (directorKey === null || members.get(directorKey)?.identity.kind !== "director") continue;
     const listed = customers.get(directorKey) ?? new Set();
-    customers.set(directorKey, listed.add(identity.customer));
+    customers.set(directorKey, listed.add(project));
   }
   return new Map([...customers].map(([key, names]) => [key, [...names].join(", ")]));
 }

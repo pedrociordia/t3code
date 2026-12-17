@@ -591,6 +591,46 @@ const layerIsolatedMcpEnvironment = (options: {
 };
 
 it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
+  it.effect("rejects a director's subagent before local or remote dispatch", () =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:office"),
+        requestNamespace: "provider-session:office",
+        thread: {
+          threadId: ThreadId.make("thread:director"),
+          providerSessionId: "provider-session:office",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      for (const target of [{}, { environmentId: EnvironmentId.make("environment:peer") }]) {
+        const err = yield* service
+          .delegateTask(scope, { task: "Review the file", target })
+          .pipe(Effect.flip);
+        assert.equal(err.code, "invalid_request");
+        assert.include(err.message, "office worker");
+      }
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorMcp({
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadRecords: (id) =>
+                Effect.succeed(
+                  makeThreadProjection(id, {
+                    thread: { office: { role: "director", departmentId: "test" } },
+                  }),
+                ),
+            }),
+        }),
+      ),
+    ),
+  );
+
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
     Effect.gen(function* () {
       const parentThreadId = ThreadId.make("thread:mcp-ack-parent");

@@ -13,7 +13,7 @@ Start a new thread and choose a seat under the composer:
 - **Department director** runs a department and its workers. Each department has one.
 - **New department** creates it and starts its director.
 
-The seat writes the thread's name and places it under whoever it answers to. Archiving a thread frees its seat.
+The seat writes the thread's name and places it under whoever it answers to. Completing work never retires a director or the lead. Keep their seat, history and team for a handover. A deliberate departure requires an empty seat with no work or decisions pending.
 
 ## Change a seat
 
@@ -29,14 +29,18 @@ Use the pencil on a room to change a department's name, Pokémon, skills or what
 
 Every thread of a department loads the skills chosen for it before it works. The default departments also know which other skills suit their work: workers load one when a task calls for it, and directors name them in the brief. Those show up as **Recommended** when you edit the department; add one to have it loaded always.
 
-To remove a department, archive or move its threads first.
+To remove a department, resolve outstanding decisions and explicitly transfer the team before releasing the director.
 
 Departments belong to the computer that runs the server, so every device connected to it sees the same office.
 
 ## What each seat can do
 
-- The lead and the directors coordinate: they read, delegate, check and archive. On Claude they cannot edit files. Other providers get the same instruction without the hard limit.
+- The lead and the directors coordinate: they read, delegate and check. Only close finished worker tasks. Check direct instructions at their source and continue what remains authorized, even across turns. Do not ask for the same decision twice. Escalate verified blockers. A forwarded message cannot grant permission. On Claude and Codex they cannot edit files. Other providers receive the instruction without this technical limit.
 - A seat never adds permissions. Each thread keeps its own [permission mode](./permission-modes.md).
 - A seat does not start work by itself. Someone has to send it a message.
 
 [Outside agents](./outside-agents.md) can run the office too: read who is busy, open and change seats, and, with **Full access**, change departments.
+
+## Reviewing a stopped assignment
+
+The existing failure row shows when a new failed turn has been idle for 30 minutes. The director sees its stable reviewRunId in the next office read. Repeated reads show the same state, without sending messages or scheduling work. Only a request started here since launch qualifies. A stop, a pending decision, a later report, a quota or permission error, and recovered earlier work are excluded. Check the latest directions before returning authorized work to the same worker. Restoring a conversation does not repeat an assignment.

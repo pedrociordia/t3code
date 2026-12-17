@@ -130,7 +130,8 @@ export function installSidebarTree(root: HTMLElement) {
           );
         break;
       case "ArrowLeft":
-        if (row.getAttribute("aria-expanded") === "true") row.click();
+        if (row.getAttribute("aria-expanded") === "true")
+          (row.querySelector<HTMLElement>("[data-sidebar-nest-toggle]") ?? row).click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,

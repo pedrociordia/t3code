@@ -144,6 +144,7 @@ const make = Effect.gen(function* () {
             id: threadId,
             projectId: input.projectId,
             title: input.title,
+            office: null,
             ...(input.group ? { group: input.group } : {}),
             providerInstanceId: input.modelSelection.instanceId,
             modelSelection: input.modelSelection,

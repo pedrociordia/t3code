@@ -17,7 +17,7 @@ import { loadCaller } from "./threadAccess.ts";
 const NOTICE_WAIT_MS = 24 * 60 * 60 * 1000;
 
 const STOPPED_BELOW_YOU =
-  " Check each of these yourself: the work is finished, it was tested, the shared knowledge base is updated. If any is missing, send it back now with t3_thread_send and say exactly what is missing. If all are there, archive it with t3_thread_organize. Leave it stopped only when it waits on the user, and then tell the user what for.";
+  " Check the actual result, tests and handover. This is a turn boundary, never authorization to retire or archive a director or lead, even when empty. Keep pending decisions and pauses. Check the original user instructions and existing work before sending actionable work back to its owner. Do not start a duplicate turn.";
 
 /**
  * Queues one message to the caller once a run it started in another thread, and the work that run
@@ -40,7 +40,7 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
     const { scope, threads } = yield* loadCaller();
     const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     const wait = { threadId: started.threadId, runId: started.runId };
-    const status =
+    const completion =
       environmentId === undefined
         ? yield* threads
             .waitForThread({
@@ -52,7 +52,7 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
             .pipe(
               Effect.map((result) => {
                 const run = result.timedOut ? undefined : (result.resultRun ?? result.run);
-                return run == null ? undefined : runOutcome(run);
+                return run == null ? undefined : { status: runOutcome(run), id: run.id };
               }),
             )
         : Option.isNone(forwarding)
@@ -72,14 +72,28 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
                 Effect.map(
                   Option.match({
                     onNone: () => undefined,
-                    onSome: (result) => result.resultRun?.status ?? result.status,
+                    onSome: (result) => ({
+                      status: result.resultRun?.status ?? result.status,
+                      id: result.resultRun?.runId ?? result.runId ?? started.runId,
+                    }),
                   }),
                 ),
               );
     // An archived or deleted caller is not woken; loadCaller refuses a deleted one.
     const { caller } = yield* loadCaller();
-    if (status === undefined || caller === undefined || caller.archivedAt !== null) return;
-    const key = `${environmentId ?? "here"}:${started.threadId}:${started.runId}`;
+    if (
+      completion === undefined ||
+      caller === undefined ||
+      caller.id !== started.callerId ||
+      caller.archivedAt !== null ||
+      caller.snoozedUntil != null ||
+      caller.limitRecovery != null
+    )
+      return;
+    const { status } = completion;
+    // A restart, steering or delegated work can make several waiters converge on one result.
+    // Use the effective execution for the durable command receipt, retaining old single-run ids.
+    const key = `${environmentId ?? "here"}:${started.threadId}:${completion.id}`;
     const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({
       type: "message.dispatch",

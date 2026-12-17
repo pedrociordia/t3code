@@ -56,7 +56,7 @@ export const planSeat = Effect.fn("mcp.planSeat")(function* (input: {
       return plan;
     case "seat_taken":
       return yield* invalid(
-        `That seat is taken by "${plan.holder.title}" (${plan.holder.id}). Send the work there with t3_thread_send, or archive it first.`,
+        `That seat is taken by "${plan.holder.title}" (${plan.holder.id}). Continue there with t3_thread_send. Keep the existing seat and its history.`,
       );
     case "unknown_department":
       return yield* invalid(

@@ -30,6 +30,7 @@ const popoverPopupWidthClassName = {
   sm: "w-64",
   md: "w-80",
   lg: "w-96",
+  detail: "w-[min(64rem,calc(100dvw-2rem))]",
 } as const;
 
 const popoverViewportPaddingClassName = {
@@ -97,6 +98,8 @@ function PopoverPopup({
           variant === "panel"
             ? "z-50 w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
             : "z-[130]",
+          width === "detail" &&
+            "fixed! inset-0! m-auto! h-fit! w-fit! max-w-none! max-h-none! transform-none! transition-none!",
         )}
         data-slot="popover-positioner"
         render={renderClosingPositioner}
@@ -119,6 +122,7 @@ function PopoverPopup({
             width !== "auto" && ["max-w-[calc(100vw-2rem)]", popoverPopupWidthClassName[width]],
             variant === "panel" &&
               "w-full overflow-visible rounded-none border-0 bg-transparent shadow-none before:hidden [backdrop-filter:none] [-webkit-backdrop-filter:none]",
+            width === "detail" && "h-auto! origin-center motion-reduce:transition-none",
             className,
           )}
           data-slot="popover-popup"
@@ -131,6 +135,7 @@ function PopoverPopup({
                 ? "py-1 [--viewport-inline-padding:--spacing(2)]"
                 : popoverViewportPaddingClassName[padding],
               !tooltipStyle && "not-data-transitioning:overflow-y-auto",
+              width === "detail" && "max-h-none! min-w-0",
               variant === "panel" &&
                 "overflow-visible py-2 [--viewport-inline-padding:--spacing(2)]",
             )}

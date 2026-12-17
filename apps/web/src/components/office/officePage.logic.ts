@@ -49,7 +49,11 @@ export function officeStanding(thread: EnvironmentThreadShell) {
   if (status === "working" || status === "preparing" || status === "waiting") {
     return { working: true, stopped: false, needsYou: false, asks: NO_ASKS };
   }
-  const { latestUserMessageAt, officeReport } = thread;
+  const { latestUserAuthoredMessageAt, officeReport } = thread;
+  const latestUserMessageAt =
+    latestUserAuthoredMessageAt === undefined
+      ? thread.latestUserMessageAt
+      : latestUserAuthoredMessageAt;
   // Writing to the thread after its report is how the user answers what it asked.
   const asks =
     officeReport !== undefined && timeOf(latestUserMessageAt) <= timeOf(officeReport.at)
@@ -58,6 +62,18 @@ export function officeStanding(thread: EnvironmentThreadShell) {
   const stopped = NEEDS_YOU.has(status);
   return { working: false, stopped, needsYou: stopped || asks.length > 0, asks };
 }
+
+/** Whoever works lists first, then whoever is stuck halfway, then everyone at rest. */
+export function officeRank(thread: EnvironmentThreadShell): number {
+  const { working, stopped } = officeStanding(thread);
+  return working ? 0 : stopped ? 1 : 2;
+}
+
+/**
+ * At rest an agent steps back behind whoever works. A question left in its last report does not
+ * keep it up: most reports carry one.
+ */
+export const officeAtRest = (thread: EnvironmentThreadShell) => officeRank(thread) === 2;
 
 /** How many of these threads work right now, and how many wait on the user. */
 export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) {

@@ -1,3 +1,4 @@
+import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -1629,7 +1630,8 @@ const make = Effect.gen(function* () {
     "orchestrationV2.threadManagement.settleThread",
   )(function* (input) {
     const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
-    if (shell != null && shell.activeRunId !== null) {
+    const seat = shell && resolveOfficeSeat(shell, []);
+    if (shell != null && shell.activeRunId !== null && (seat == null || seat.role === "worker")) {
       yield* settleAfterRun({
         projectId: shell.projectId,
         threadId: shell.id,

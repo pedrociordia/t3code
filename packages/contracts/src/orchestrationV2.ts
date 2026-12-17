@@ -3710,6 +3710,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     office: Schema.NullOr(OfficeSeat),
+    releaseSeat: Schema.optional(Schema.Literal(true)),
     title: Schema.optional(TrimmedNonEmptyString),
   }),
   Schema.Struct({

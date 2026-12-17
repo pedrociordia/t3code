@@ -1,10 +1,21 @@
+import { useDeadlinePassed } from "../../hooks/useDeadline";
+import { officeReviewAt } from "@t3tools/shared/officeFollowUps";
+import { openOfficeSeatDialog } from "./OfficeSeatDialog";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OfficeDepartment } from "@t3tools/contracts";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, InfoIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { createContext, type ReactNode, use, useState } from "react";
+import {
+  createContext,
+  type CSSProperties,
+  type ReactNode,
+  use,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
@@ -24,7 +35,7 @@ import {
 } from "./directorPanel.logic";
 import { MemberDetails, type MemberDetailsSubject } from "./MemberDetails";
 import { memberName, memberWork } from "./officeMember";
-import { officeThreadRef } from "./officePage.logic";
+import { officeAtRest, officeThreadRef } from "./officePage.logic";
 
 const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
@@ -36,6 +47,7 @@ const rowClassName = "flex w-full min-w-0 gap-2.5 rounded-sm px-2 py-2 text-left
 const pressableClassName =
   "cursor-pointer hover:bg-office-phosphor/12 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-office-phosphor";
 
+const restingAvatarClassName = "opacity-55 grayscale";
 const DETAILS_DELAY_MS = 350;
 
 interface PanelActions {
@@ -88,8 +100,7 @@ function Citable(props: {
           <button
             type="button"
             className={cn(
-              "flex w-8 shrink-0 items-center justify-center rounded-sm outline-hidden any-pointer-coarse:min-h-11 any-pointer-coarse:w-11",
-              "not-any-pointer-coarse:pointer-events-none not-any-pointer-coarse:absolute not-any-pointer-coarse:inset-y-0 not-any-pointer-coarse:right-0 not-any-pointer-coarse:bg-office-glass not-any-pointer-coarse:not-focus-visible:opacity-0",
+              "flex min-h-11 w-11 shrink-0 items-center justify-center rounded-sm outline-hidden",
               pressableClassName,
             )}
           />
@@ -117,10 +128,11 @@ function MemberLine({ row }: { readonly row: DirectorPanelRow }) {
 }
 
 /** One member's line, with what they do or last said. */
-function MemberRow({ row }: { readonly row: DirectorPanelRow }) {
+function MemberRow(props: { readonly row: DirectorPanelRow; readonly side?: "left" | "right" }) {
+  const { row, side = "right" } = props;
   const { text } = row;
   return (
-    <Citable subject={{ member: row, quote: text }}>
+    <Citable subject={{ member: row, quote: text, side }}>
       <OfficeAvatar identity={row.identity} size={28} className="bg-white/12" />
       <span className="min-w-0 flex-1">
         <MemberLine row={row} />
@@ -166,7 +178,7 @@ function Screen<Row extends DirectorPanelRow>(props: {
         <button
           type="button"
           className={cn(
-            "min-h-8 w-full rounded-sm px-2 text-center font-mono text-xs outline-hidden any-pointer-coarse:min-h-11",
+            "min-h-8 w-full rounded-sm px-2 text-center font-mono text-xs outline-hidden",
             pressableClassName,
           )}
           onClick={() => setAll(true)}
@@ -181,6 +193,16 @@ function Screen<Row extends DirectorPanelRow>(props: {
 const reportClassName = "mt-0.5 line-clamp-3 text-pretty text-sm text-white/90";
 
 /** Who waits on the user, then each thing they ask, which is answered on its own. */
+/** Update the existing failure row in place. Navigation and restarts never enqueue a turn. */
+function FailureStatus({ thread, label }: { thread: EnvironmentThreadShell; label: string }) {
+  const gt = useGT();
+  const due =
+    thread.source && thread.latestRun?.status === "failed"
+      ? officeReviewAt(thread.source, performance.timeOrigin)
+      : null;
+  return useDeadlinePassed(due) ? gt`No progress for 30 minutes. Review the failed turn.` : label;
+}
+
 function AskRow({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArray<string> } }) {
   const gt = useGT();
   const { thread, identity, asks, text } = row;
@@ -202,7 +224,11 @@ function AskRow({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArra
           {asks.length > 0 ? null : (
             <>
               <span className="mt-0.5 block font-medium text-office-brass text-sm">
-                {topStatus?.label ?? gt`Stopped before finishing`}
+                {typeof topStatus?.label === "string" ? (
+                  <FailureStatus thread={thread} label={topStatus.label} />
+                ) : (
+                  (topStatus?.label ?? gt`Stopped before finishing`)
+                )}
               </span>
               {text === null ? null : (
                 <span className={reportClassName} dir="auto">
@@ -219,7 +245,7 @@ function AskRow({ row }: { row: DirectorPanelRow & { readonly asks: ReadonlyArra
             <li key={ask}>
               <Citable
                 subject={{ member: row, quote: ask }}
-                className="gap-2 py-1 text-sm text-white/90 any-pointer-coarse:min-h-11"
+                className="gap-2 py-1 text-sm text-white/90"
               >
                 <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-office-brass" />
                 <span className="min-w-0 text-pretty" dir="auto">
@@ -251,10 +277,17 @@ function Party(props: {
             <Citable
               subject={{ member, quote: null }}
               label={`${name}: ${label}`}
-              className="min-h-11 items-center gap-1.5 px-1.5 py-0 font-mono text-xs"
+              className={cn(
+                "min-h-11 items-center gap-1.5 px-1.5 py-0 font-mono text-xs",
+                officeAtRest(thread) && "text-white/60 hover:text-office-phosphor",
+              )}
             >
               <span className="relative">
-                <OfficeAvatar identity={identity} size={28} className="bg-white/12" />
+                <OfficeAvatar
+                  identity={identity}
+                  size={28}
+                  className={cn("bg-white/12", officeAtRest(thread) && restingAvatarClassName)}
+                />
                 <span
                   aria-hidden
                   className={cn(
@@ -279,7 +312,7 @@ function DepartmentLine(props: { readonly row: DirectorPanelRow; readonly busy: 
   return (
     <Citable
       subject={{ member: props.row, quote: text }}
-      className="min-h-7 items-center gap-2 py-1 text-xs any-pointer-coarse:min-h-11"
+      className="min-h-7 items-center gap-2 py-1 text-xs"
     >
       <span
         aria-hidden
@@ -307,6 +340,7 @@ function DepartmentCard(props: DirectorPanelDepartment) {
   const gt = useGT();
   const { department, director, people, asking, doing, done } = props;
   const busy = doing.slice(0, DEPARTMENT_DOING_MAX);
+  const resting = doing.length === 0;
   const counts = [
     { key: "people", value: gt`${{ count: people }} on the team`, className: "opacity-75" },
     ...(doing.length > 0
@@ -329,10 +363,21 @@ function DepartmentCard(props: DirectorPanelDepartment) {
           {department.emoji}
         </span>
       ) : (
-        <OfficeAvatar identity={director.identity} size={36} className="bg-white/12" />
+        <OfficeAvatar
+          identity={director.identity}
+          size={36}
+          className={cn("bg-white/12", resting && restingAvatarClassName)}
+        />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-sm text-white">{department.name}</span>
+        <span
+          className={cn(
+            "block truncate font-semibold text-sm",
+            resting ? "text-white/60" : "text-white",
+          )}
+        >
+          {department.name}
+        </span>
         <span className="flex flex-wrap gap-x-2.5 text-xs tabular-nums">
           {counts.map(({ key, value, className }) => (
             <span key={key} className={className}>
@@ -381,8 +426,14 @@ export function DirectorPanel(props: {
   const gt = useGT();
   const [details] = useState(() => PopoverCreateHandle<MemberDetailsSubject>());
   const threads = useQuietThreadShells();
-  const [kept, setKept] = useLocalStorage(OPEN_STORAGE_KEY, true, Schema.Boolean);
-  const open = fills || kept;
+  const [initial] = useLocalStorage(OPEN_STORAGE_KEY, true, Schema.Boolean);
+  const [open, setOpen] = useLocalStorage(
+    JSON.stringify([OPEN_STORAGE_KEY, thread.environmentId, thread.id]),
+    initial,
+    Schema.Boolean,
+  );
+  const control = useRef<HTMLButtonElement>(null);
+  const bodyId = useId();
   const { members, asks, doing, done, departments } = directorPanelData(
     thread,
     threads,
@@ -418,7 +469,7 @@ export function DirectorPanel(props: {
       <PokedexLensGlass />
       <PokedexLights needsYou={asks.length > 0} working={doing.length > 0} />
       <span className="min-w-0 flex-1 truncate font-semibold text-sm text-white">
-        {open ? null : identity.name}
+        {identity.name}
       </span>
       {open ? null : (
         <span className="truncate text-white text-xs tabular-nums">
@@ -435,8 +486,8 @@ export function DirectorPanel(props: {
         className={cn(
           "chat-composer-lane scrollbar-gutter-both w-full",
           fills
-            ? "absolute inset-0 z-10 overflow-y-auto pt-4"
-            : "flex max-h-[55%] min-h-0 shrink-0 flex-col pt-3 max-sm:max-h-[45%]",
+            ? "absolute inset-0 z-10 flex min-h-0 flex-col pt-4"
+            : "flex max-h-[48%] min-h-0 shrink-0 flex-col pt-3 max-sm:max-h-[40%]",
         )}
         style={fills ? { paddingBottom: props.bottomInset + 16 } : undefined}
       >
@@ -444,36 +495,49 @@ export function DirectorPanel(props: {
           aria-label={gt`${{ name: identity.name }}'s panel`}
           className="@container mx-auto flex min-h-0 w-full max-w-(--chat-content-max-width) flex-col rounded-xl border-pokedex-shade border-b-4 bg-pokedex-shell p-2.5"
         >
-          {fills ? (
-            <div className="flex min-h-9 items-center gap-2.5 pb-2">{lid}</div>
-          ) : (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-label={
-                open
-                  ? gt`Fold ${{ name: identity.name }}'s panel`
-                  : gt`Unfold ${{ name: identity.name }}'s panel`
-              }
-              className={cn(
-                "flex min-h-9 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white any-pointer-coarse:min-h-11",
-                open && "pb-2",
-              )}
-              onClick={() => setKept(!open)}
-            >
-              {lid}
-              <ChevronDownIcon
-                aria-hidden
-                className={cn("size-4 shrink-0 text-white", open && "rotate-180")}
-              />
-            </button>
-          )}
+          <button
+            type="button"
+            ref={control}
+            aria-expanded={open}
+            aria-controls={open ? bodyId : undefined}
+            aria-label={
+              open
+                ? gt`Fold ${{ name: identity.name }}'s panel`
+                : gt`Unfold ${{ name: identity.name }}'s panel`
+            }
+            className={cn(
+              "flex min-h-11 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+              open && "pb-2",
+            )}
+            onClick={() => setOpen(!open)}
+          >
+            {lid}
+            <span className="shrink-0 text-sm font-medium text-white">
+              {open ? gt`Fold` : gt`Unfold`}
+            </span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn("size-4 shrink-0 text-white", open && "rotate-180")}
+            />
+          </button>
           {open ? (
             <div
-              className={cn(
-                "grid min-h-0 gap-2 @2xl:grid-cols-2",
-                !fills && "overflow-y-auto overscroll-contain rounded-md",
-              )}
+              id={bodyId}
+              role="region"
+              aria-label={identity.name}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.key !== "Escape" ||
+                  !event.currentTarget.contains(event.target as Node)
+                )
+                  return;
+                event.stopPropagation();
+                setOpen(false);
+                control.current?.focus({ preventScroll: true });
+              }}
+              className="grid min-h-0 gap-2 overflow-y-auto overscroll-contain rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white @2xl:grid-cols-2"
             >
               <header
                 className={cn(
@@ -567,7 +631,7 @@ export function DirectorPanel(props: {
                     rows={done}
                     empty={gt`Nothing finished yet.`}
                   >
-                    {(row) => <MemberRow row={row} />}
+                    {(row) => <MemberRow row={row} side="left" />}
                   </Screen>
                 </>
               )}
@@ -584,13 +648,25 @@ export function DirectorPanel(props: {
         }}
       >
         {({ payload }) => (
-          // Off to the right, so the start of the next line stays in reach of the pointer.
-          <PopoverPopup align="end" width="lg" padding="none" touchBackdrop>
+          <PopoverPopup
+            side={payload?.side ?? "right"}
+            align="start"
+            style={{ "--glass-opacity": "94%" } as CSSProperties}
+            width="detail"
+            aria-label={payload && memberName(payload.member.identity)}
+            padding="none"
+            touchBackdrop
+            collisionAvoidance={{ side: "shift", align: "shift" }}
+          >
             {payload === undefined ? null : (
               <MemberDetails
                 key={payload.member.thread.id}
                 subject={payload}
                 here={payload.member.thread.id === thread.id}
+                onConfigure={() => {
+                  details.close();
+                  openOfficeSeatDialog({ kind: "thread", thread: payload.member.thread });
+                }}
                 onReply={() => {
                   details.close();
                   onCite(payload);

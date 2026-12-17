@@ -179,15 +179,16 @@ export const layerFromProjectStore: Layer.Layer<
               }),
             ),
           ));
-        // A thread without its seat can still work, so unreadable settings never stop a turn.
-        const office = yield* getSettings.pipe(
-          Effect.map((settings) => officeRuntimePolicy(input.thread, settings.office)),
+        // Settings supply the roster. A read failure must never remove a thread's own role.
+        const roster = yield* getSettings.pipe(
+          Effect.map((settings) => settings.office),
           Effect.catch((cause) =>
-            Effect.logWarning("Could not resolve the thread's office seat.", cause).pipe(
+            Effect.logWarning("Office settings unavailable. Using the thread's seat.", cause).pipe(
               Effect.as(undefined),
             ),
           ),
         );
+        const office = officeRuntimePolicy(input.thread, roster);
         const policy = {
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,

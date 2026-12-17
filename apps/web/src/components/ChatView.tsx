@@ -361,6 +361,7 @@ import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { DirectorPanel } from "./office/DirectorPanel";
 import type { MemberDetailsSubject } from "./office/MemberDetails";
+import { openOfficeSeatDialog } from "./office/OfficeSeatDialog";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1962,6 +1963,9 @@ export default function ChatView(props: ChatViewProps) {
   const officeIdentity =
     directorThread === null ? null : officeIdentityOfThread(directorThread, officeDepartments);
   const directorIdentity = officeIdentity?.kind === "agent" ? null : officeIdentity;
+  const configureSeatStable = useStableCallback(() => {
+    if (directorThread !== null) openOfficeSeatDialog({ kind: "thread", thread: directorThread });
+  });
   const directorPanelFills =
     directorIdentity !== null &&
     timelineEntries.length === 0 &&
@@ -4112,6 +4116,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              {...(officeIdentity === null ? {} : { onConfigureSeat: configureSeatStable })}
             />
           </header>
         )}

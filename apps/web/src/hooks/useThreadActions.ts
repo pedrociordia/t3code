@@ -1,3 +1,4 @@
+import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -80,6 +81,7 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
   {
+    permanent: Schema.optional(Schema.Boolean),
     environmentId: EnvironmentId,
     threadId: ThreadId,
   },
@@ -89,6 +91,10 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
   }
 
   get i18nMessage(): MarkedText {
+    if (this.permanent)
+      return [
+        msg("Keep this office seat. Finish the task or change the person in charge in Office."),
+      ];
     return [msg("Cannot archive while the provider is active.")];
   }
 }
@@ -474,10 +480,13 @@ export function useThreadActions() {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
-    if (!threadRuntimeCanArchive(thread.runtime)) {
+    const seat = resolveOfficeSeat(thread, []);
+    const permanent = seat != null && seat.role !== "worker";
+    if (permanent || !threadRuntimeCanArchive(thread.runtime)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadArchiveBlockedError({
+            permanent,
             environmentId: threadRef.environmentId,
             threadId: threadRef.threadId,
           }),

@@ -869,6 +869,40 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @layer components {
+  .office-worker-title {
+    overflow-wrap: anywhere;
+    > span {
+      max-width: 66.667%;
+    }
+    > span:only-child {
+      max-width: 100%;
+    }
+  }
+
+  /* Keep the complete identity available on focus, selection and touch screens. */
+  @media (hover: hover) and (pointer: fine) {
+    [data-sidebar-row]:not(:focus-visible, [data-hold-title], [aria-current="page"])
+      .office-worker-title {
+      > span {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      > strong {
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      > strong[data-compact] {
+        > bdi {
+          display: none;
+        }
+        &::after {
+          content: attr(data-compact);
+        }
+      }
+    }
+  }
+
   /* AnimatedHeight owns resizing for its contents. Nested collapsibles must
      expose their final layout immediately, otherwise each animation frame
      restarts the parent's transition and the dialog trails behind its content. */

@@ -194,6 +194,7 @@ export interface SetThreadNestInput extends ThreadCommandInput {
 export interface SetThreadOfficeInput extends ThreadCommandInput {
   /** The seat to hold, or null to leave the office. */
   readonly office: OfficeSeat | null;
+  readonly releaseSeat?: true;
   /** The title that goes with the seat. Omitted keeps the current one. */
   readonly title?: string;
 }
@@ -908,6 +909,7 @@ export const setThreadOffice = Effect.fn("EnvironmentCommands.setThreadOffice")(
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     office: input.office,
+    ...(input.releaseSeat ? { releaseSeat: true as const } : {}),
     ...(input.title === undefined ? {} : { title: input.title }),
   });
 });

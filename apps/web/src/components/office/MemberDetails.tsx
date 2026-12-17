@@ -1,3 +1,8 @@
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "../../state/session";
+import { SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { PopoverClose } from "../ui/popover";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
@@ -14,6 +19,8 @@ import { officeStanding, officeThreadRef } from "./officePage.logic";
 
 /** Somebody on the panel, and the line of theirs the user points at. */
 export interface MemberDetailsSubject {
+  /** Where its details open, so they leave the lines around it in reach. */
+  readonly side?: "left" | "right";
   readonly member: DirectorPanelMember;
   readonly quote: string | null;
 }
@@ -45,10 +52,12 @@ function Passage(props: {
 export function MemberDetails(props: {
   readonly subject: MemberDetailsSubject;
   readonly here: boolean;
+  readonly onConfigure: () => void;
   readonly onReply: () => void;
 }) {
   const gt = useGT();
   const { thread, identity } = props.subject.member;
+  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const [{ scoped }] = useState(() => officeThreadRef(thread));
   const projection = useThreadProjection(scoped);
   const error = useThreadError(scoped);
@@ -58,25 +67,36 @@ export function MemberDetails(props: {
   const assignment = story.assignment ?? thread.officeAssignment ?? null;
   const reportedAt = thread.officeReport?.at ?? null;
   const at = working ? (thread.latestRun?.startedAt ?? null) : reportedAt;
-  // The full report already says what it waits for, in its own words.
-  const open = asks.filter((ask) => !report?.includes(ask));
+  const pending = projection ? derivePendingThreadRequests(projection.projection) : null;
+  const questions =
+    pending?.userInputs.flatMap((input) =>
+      input.questions.map((q) => q.question.trim()).filter(Boolean),
+    ) ?? [];
+  const actionable =
+    questions.length > 0 || thread.hasPendingUserInput || thread.hasPendingApprovals;
+  const open = [...new Set(actionable ? questions : asks)];
+  const decision = actionable || open.length > 0;
   const loading = projection === null && error === null;
   const passage = (text: string) => (
-    <ChatMarkdown text={text} cwd={undefined} threadRef={scoped} className="text-sm" />
+    <ChatMarkdown
+      text={text}
+      cwd={undefined}
+      threadRef={scoped}
+      className="text-base leading-relaxed [overflow-wrap:anywhere]"
+    />
   );
   return (
-    <div className="flex max-h-[min(28rem,var(--available-height))] flex-col">
-      <header className="flex items-center gap-2.5 border-b p-3">
-        <OfficeAvatar identity={identity} size={36} className="bg-muted" />
+    <div className="flex min-w-0 max-h-[min(88dvh,calc(100dvh-2rem))] flex-col overflow-y-auto overscroll-contain">
+      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2 sm:gap-4 sm:px-6 sm:py-4">
+        <OfficeAvatar identity={identity} size={48} className="bg-muted max-sm:hidden" />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold text-sm">{memberName(identity)}</h3>
-          <p className="truncate text-muted-foreground text-xs">{memberWork(identity)}</p>
+          <h3 className="truncate font-semibold text-base">{memberName(identity)}</h3>
         </div>
         <p className="shrink-0 text-right text-xs">
           <span className="block font-medium">
-            {working
+            {working && !actionable
               ? gt`Working`
-              : needsYou
+              : needsYou || actionable
                 ? gt`Waiting for you`
                 : gt({ context: "an agent with nothing to do" })`Free`}
           </span>
@@ -86,18 +106,37 @@ export function MemberDetails(props: {
             </span>
           )}
         </p>
+        <PopoverClose
+          aria-label={gt`Close`}
+          render={<Button size="icon" variant="ghost" className="min-h-11 min-w-11" />}
+        >
+          <XIcon aria-hidden className="size-5" />
+        </PopoverClose>
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3">
-        {open.length === 0 ? null : (
-          <Passage title={gt`Waiting for your decision`}>
-            <ul className="list-disc space-y-1 pl-4 text-sm">
-              {open.map((ask) => (
-                <li key={ask} dir="auto">
-                  {ask}
-                </li>
-              ))}
-            </ul>
-          </Passage>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={gt`Their last report`}
+        className="min-h-16 flex-auto space-y-6 overflow-y-auto overscroll-contain px-4 py-4 [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-8 sm:py-6"
+      >
+        <p className="text-sm text-muted-foreground">{memberWork(identity)}</p>
+        {!decision ? null : (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+            <Passage title={gt`Waiting for your decision`}>
+              {open.length === 0 ? (
+                <p>
+                  <T>Review the pending request in the chat.</T>
+                </p>
+              ) : null}
+              <ul className="space-y-2 font-medium text-base">
+                {open.map((ask) => (
+                  <li key={ask} dir="auto">
+                    {ask}
+                  </li>
+                ))}
+              </ul>
+            </Passage>
+          </div>
         )}
         {report === null ? null : (
           <Passage title={gt`Their last report`} at={working ? reportedAt : null}>
@@ -121,19 +160,27 @@ export function MemberDetails(props: {
           </p>
         ) : null}
       </div>
-      <footer className="flex justify-end gap-2 border-t p-2">
+      <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-3 py-2 sm:px-6 sm:py-3">
+        {canOperate ? (
+          <Button className="min-h-11" variant="ghost" onClick={props.onConfigure}>
+            <SlidersHorizontalIcon />
+            {gt`Set up`}
+          </Button>
+        ) : null}
         {props.here ? null : (
           <Button
-            size="sm"
-            variant="ghost"
+            className="min-h-11"
+            variant={actionable ? "default" : "ghost"}
             render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(scoped)} />}
           >
-            <T>Open chat</T>
+            {actionable ? <T>Answer in chat</T> : <T>Open chat</T>}
           </Button>
         )}
-        <Button size="sm" onClick={props.onReply}>
-          <T>Reply</T>
-        </Button>
+        {!actionable && (
+          <Button className="min-h-11" onClick={props.onReply}>
+            <T>Reply</T>
+          </Button>
+        )}
       </footer>
     </div>
   );

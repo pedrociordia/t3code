@@ -1,3 +1,4 @@
+import { applyThemePalette, POKEDEX_THEME } from "~/themePalette";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -17,6 +18,7 @@ import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_OFFICE_DEPARTMENTS,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
@@ -29,7 +31,7 @@ import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
@@ -473,7 +475,7 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -583,7 +585,7 @@ describe("sidebar un-settle sweep", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -1193,8 +1195,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1362,11 +1362,6 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
-
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
@@ -1482,4 +1477,229 @@ describe("sidebar thread hover card", () => {
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
   });
+});
+
+it("keeps the office lead above the scroll viewport and opens one team with its chat", async () => {
+  using stack = new DisposableStack();
+  await page.viewport(390, 744);
+  applyThemePalette(POKEDEX_THEME.id, "light");
+  const workspace = project("Developer");
+  const seat = (i: number, title: string, parent?: number): EnvironmentThreadShell => ({
+    ...threadShell(workspace.id, i),
+    title,
+    nestedUnderThreadId: parent == null ? null : ThreadId.make(`thread-${parent}`),
+  });
+  const threads = [
+    seat(0, "Ash - Lead"),
+    seat(1, "Pikachu - Engineering", 0),
+    seat(2, "Raichu 1 - Library [Acme]", 1),
+    seat(3, "Raichu 2 - Billing [Developer]", 1),
+    seat(4, "Charmander - Marketing", 0),
+    seat(5, "Charmeleon 1 - Layout [North] [North]", 4),
+    seat(6, "Squirtle - Legal", 0),
+    seat(7, "Raichu 3 - Review [Architecture and international design studio]", 1),
+    ...Array.from({ length: 28 }, (_, i) => threadShell(workspace.id, i + 10)),
+  ];
+  const keys = threads.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
+  const stored = "t3code:sidebar:collapsed-nests";
+  localStorage.setItem(stored, JSON.stringify([keys[0]]));
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  vi.mocked(useProjects).mockReturnValue([workspace]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        workspace.environmentId,
+        {
+          environment: { capabilities: { office: true } },
+          settings: {
+            ...DEFAULT_CLIENT_SETTINGS,
+            office: { departments: DEFAULT_OFFICE_DEPARTMENTS },
+          },
+        } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  vi.mocked(readThreadShell).mockImplementation(
+    (ref) => threads.find((t) => t.id === ref.threadId) ?? null,
+  );
+  stack.defer(() => {
+    localStorage.removeItem(stored);
+    style.remove();
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(useQuietThreadShells).mockReset();
+    vi.mocked(useServerConfigs).mockReset();
+    vi.mocked(readThreadShell).mockReset();
+  });
+  const root = createRootRoute({
+    component: () => (
+      <SidebarProvider>
+        <div className="flex h-[min(100dvh,46rem)] w-80 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+        <button type="button">Chat area</button>
+      </SidebarProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/" }),
+      createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/local/thread-0"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  await using screen = await render(
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>,
+    { router: false },
+  );
+  const row = (i: number) =>
+    screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[i]}"]:not([inert] *)`)!;
+  await vi.waitFor(() => expect(row(0)).toBeTruthy());
+  expect(row(0).querySelector("[aria-expanded]")).toBeNull();
+  expect(row(1)).toBeTruthy();
+  expect(row(2)).toBeNull();
+  const view = row(1).closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  const top = row(0).getBoundingClientRect().top;
+  expect(view.contains(row(0))).toBe(false);
+  view.scrollTop = view.scrollHeight;
+  expect(view.scrollTop).toBeGreaterThan(0);
+  expect(row(0).getBoundingClientRect().top).toBe(top);
+  view.scrollTop = 0;
+  const click = async (i: number) => {
+    await userEvent.click(row(i));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/local/thread-${i}`));
+  };
+  await userEvent.hover(row(1));
+  expect(row(2)).toBeNull();
+  await click(1);
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  const assertRoomLayout = () => {
+    expect(row(7).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      row(4).getBoundingClientRect().top + 0.5,
+    );
+    expect(view.scrollWidth).toBeLessThanOrEqual(view.clientWidth);
+  };
+  assertRoomLayout();
+  const light = getComputedStyle(row(1)).getPropertyValue("--sidebar");
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations === 1)
+      .map((a) => a.finished.catch(() => {})),
+  );
+  assertRoomLayout();
+  expect(row(1).getAttribute("aria-expanded")).toBe("true");
+  await userEvent.hover(screen.getByText("Chat area"));
+  {
+    using _clock = fakeTimers();
+    await act(() => vi.advanceTimersByTime(6_000));
+  }
+  expect(row(2).getAttribute("aria-label")).toContain("Raichu 1 [Acme]");
+  expect(row(2).querySelector("strong")?.textContent).toBe("[Acme]");
+  expect(row(3).getAttribute("aria-label")).not.toContain("Developer");
+  const longProject = row(7).querySelector("strong")!;
+  expect(row(7).getAttribute("aria-label")).toContain(
+    "Raichu 3 [Architecture and international design studio]",
+  );
+  await vi.waitFor(() => expect(longProject.dataset.compact).toMatch(/\S…\]$/u));
+  row(7).focus();
+  await userEvent.keyboard("{ArrowUp}{ArrowDown}");
+  expect(document.activeElement).toBe(row(7));
+  expect(getComputedStyle(longProject.querySelector("bdi")!).display).not.toBe("none");
+  expect(longProject.scrollWidth).toBeLessThanOrEqual(longProject.clientWidth);
+  assertRoomLayout();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull());
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    row(7).blur();
+    const box = row(7).getBoundingClientRect();
+    await cdp().send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + 55, y: box.y + 16 }],
+    });
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/thread-7"));
+    expect(getComputedStyle(longProject.querySelector("bdi")!).display).not.toBe("none");
+    expect(longProject.scrollWidth).toBeLessThanOrEqual(longProject.clientWidth);
+  } finally {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+  // A move ending on another row may also dispatch a click on the shared list.
+  view.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  expect(row(7)).toBeTruthy();
+  await click(4);
+  await click(1);
+  await click(2);
+  await click(3);
+  expect(row(2)).toBeTruthy();
+  await userEvent.click(screen.getByText("Chat area"));
+  await vi.waitFor(() => expect(row(3)).toBeNull());
+  await click(1);
+  await click(4);
+  expect(row(2)).toBeNull();
+  expect(row(5).textContent?.split("North")).toHaveLength(2);
+  await click(0);
+  expect(row(5)).toBeNull();
+  await click(6);
+  expect(row(6).hasAttribute("aria-expanded")).toBe(false);
+  row(1).focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  await userEvent.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(row(2));
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  await vi.waitFor(() => expect(row(2)).toBeNull());
+  expect(document.activeElement).toBe(row(1));
+  await userEvent.keyboard("{ArrowRight}");
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  await userEvent.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(row(2));
+  await userEvent.keyboard("{Home}");
+  expect(document.activeElement).toBe(row(0));
+  await userEvent.keyboard("{Space}");
+  await vi.waitFor(() => expect(row(2)).toBeNull());
+  const closed = () =>
+    expect(row(1).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      row(4).getBoundingClientRect().top + 0.5,
+    );
+  closed();
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations === 1)
+      .map((a) => a.finished.catch(() => {})),
+  );
+  closed();
+  const search = page.getByRole("combobox", { name: "Search threads" });
+  await userEvent.fill(search, "Architecture");
+  await vi.waitFor(() =>
+    expect(document.querySelector("#sidebar-thread-search-results")?.textContent).toContain(
+      "Raichu 3",
+    ),
+  );
+  expect(row(0)).toBeTruthy();
+  const results = document.querySelector<HTMLElement>("#sidebar-thread-search-results")!;
+  expect(results.scrollWidth).toBeLessThanOrEqual(results.clientWidth + 1);
+  expect(results.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(row(1)).toBeTruthy());
+  await page.viewport(728, 860);
+  applyThemePalette(POKEDEX_THEME.id, "dark");
+  document.documentElement.classList.add("dark");
+  try {
+    await click(1);
+    await vi.waitFor(() => expect(row(2)).toBeTruthy());
+    const dark = getComputedStyle(row(1)).getPropertyValue("--sidebar");
+    expect(dark).not.toBe(light);
+    assertRoomLayout();
+  } finally {
+    applyThemePalette(POKEDEX_THEME.id, "light");
+    document.documentElement.classList.remove("dark");
+  }
 });

@@ -1,3 +1,8 @@
+import { officeIdentityOfThread, useOfficeDepartments } from "~/lib/office";
+import { OfficeAvatar } from "../sidebar/OfficeAvatar";
+import { officeWorkerLabel } from "../sidebar/officeRooms";
+import { memberName } from "../office/officeMember";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -572,6 +577,108 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
   );
 }
 
+function MessageParticipant({
+  thread,
+  fallback,
+  receiver = false,
+}: {
+  thread: EnvironmentThreadShell | null | undefined;
+  fallback: string;
+  receiver?: boolean;
+}) {
+  const departments = useOfficeDepartments(thread?.environmentId ?? null);
+  const identity = officeIdentityOfThread(thread ?? { title: fallback, office: null }, departments);
+  const project =
+    identity?.kind === "agent"
+      ? officeWorkerLabel(identity).project
+      : identity?.kind === "director"
+        ? identity.department
+        : null;
+  return (
+    <span
+      data-receiver={receiver || undefined}
+      data-sender={!receiver || undefined}
+      className={cn("flex min-w-0 items-center gap-2", receiver && "flex-row-reverse text-right")}
+    >
+      {identity ? (
+        <OfficeAvatar identity={identity} size={32} className="shrink-0" />
+      ) : (
+        <MessagesSquareIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <bdi className="block font-medium text-sm">
+          {identity ? memberName(identity) : fallback}
+        </bdi>
+        {project ? <bdi className="block text-xs text-muted-foreground">{project}</bdi> : null}
+      </span>
+    </span>
+  );
+}
+
+/** Both ends come from the message envelope, never a name embedded in its text. */
+function AgentMessageHeader({
+  sender,
+  label,
+  summary,
+  expanded,
+  toggle,
+  pending,
+}: {
+  sender: EnvironmentThreadShell | null | undefined;
+  label: string;
+  summary: string;
+  expanded: boolean;
+  toggle: () => void;
+  pending: boolean;
+}) {
+  const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const receiver = useQuietThreadShell(ctx.threadRef ?? null);
+  const destination = receiver?.title.trim() || gt`This chat`;
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      data-agent-message=""
+      data-scroll-anchor-ignore
+      onClick={toggle}
+      className="grid min-h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2 rounded-xl px-3 py-3 text-left text-sm hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[37rem]:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)_auto_minmax(0,1fr)] @min-[37rem]:gap-x-3"
+    >
+      <MessageParticipant thread={sender} fallback={label} />
+      <span className="col-span-full row-start-2 flex min-w-0 items-center gap-2 border-t border-border pt-2 @min-[37rem]:col-span-1 @min-[37rem]:row-start-1 @min-[37rem]:col-start-2 @min-[37rem]:border-t-0 @min-[37rem]:border-l @min-[37rem]:pt-0 @min-[37rem]:pl-3">
+        <span className="min-w-0 flex-1">
+          {pending ? (
+            <span className="mb-1 flex items-center gap-1 text-xs font-medium text-warning-foreground">
+              <span className="size-1.5 rounded-full bg-current" />
+              <T>Waiting to be read</T>
+            </span>
+          ) : null}
+          <bdi
+            className={cn(
+              "block leading-5 [overflow-wrap:anywhere]",
+              !expanded && "line-clamp-3",
+              expanded && "text-muted-foreground text-xs",
+            )}
+          >
+            {expanded ? gt`Hide message` : summary.normalize("NFC") || gt`View message`}
+          </bdi>
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-4 shrink-0 text-muted-foreground", expanded && "rotate-180")}
+        />
+      </span>
+      <ArrowRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0">
+        <span className="sr-only">
+          <T>To</T>
+        </span>
+        <MessageParticipant receiver thread={receiver} fallback={destination} />
+      </span>
+    </button>
+  );
+}
+
 function UserTimelineRow({
   row,
   note,
@@ -990,7 +1097,7 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const floatActions = !folded && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
@@ -1080,6 +1187,7 @@ function UserTimelineRow({
       ) : null}
       {(row.message.inputIntent === "steer" ||
         row.message.inputIntent === "promoted_queued_to_steer") &&
+      !folded &&
       !row.continuesSteer ? (
         <UserMessageIntentMarker
           intent={row.message.inputIntent}
@@ -1120,7 +1228,9 @@ function UserTimelineRow({
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+            : folded
+              ? "w-full max-w-full border border-border bg-card text-foreground"
+              : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
@@ -1137,13 +1247,13 @@ function UserTimelineRow({
           </MessageAuthorHeading>
         )}
         {folded ? (
-          <FoldedMessageHeader
-            icon={MessagesSquareIcon}
+          <AgentMessageHeader
+            sender={senderShell}
             label={senderLabel}
-            fitLabel={!senderTitle}
             summary={foldSummary}
             expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
+            pending={row.projectedItem?.item.status === "pending"}
+            toggle={() => setExpanded((value) => !value)}
           />
         ) : null}
         {/* Find reads the DOM, so a folded message stays mounted but hidden while find is open. */}

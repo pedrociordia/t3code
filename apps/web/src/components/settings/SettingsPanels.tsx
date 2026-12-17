@@ -2201,7 +2201,7 @@ export function ThreadsSettingsPanel() {
           <SettingsRow
             serverScoped
             {...setting("account-rotation")}
-            description={gt`When an account reaches the threshold, the next turn moves to the next checked account. Threads keep their session when the accounts share a projects folder.`}
+            description={gt`When an account reaches the threshold, its turns move to the next checked account below it, including the ones already running. Threads keep their session when the accounts share a projects folder.`}
             settingKeys={["accountRotation"]}
             control={
               <ScopedSwitch

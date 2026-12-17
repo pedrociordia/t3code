@@ -577,6 +577,41 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       }),
   );
 
+  it.effect("rejects bulk project deletion before removing any office thread", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const o = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("protected-project");
+      yield* projects.create({
+        projectId,
+        title: "Protected",
+        workspaceRoot: "/work/protected",
+        commandId: CommandId.make("project-protect"),
+      });
+      const ids = [ThreadId.make("Pikachu - Desarrollo"), ThreadId.make("Normal")];
+      for (const threadId of ids)
+        yield* o.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          threadId,
+          title: threadId,
+          projectId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          commandId: CommandId.make("protect-" + threadId),
+        });
+      const error = yield* projects
+        .delete({ projectId, force: true, commandId: CommandId.make("protect-delete") })
+        .pipe(Effect.flip);
+      assert.equal(error._tag, "ProjectInvalidError");
+      for (const threadId of ids)
+        assert.isNull((yield* o.getThreadProjection(threadId)).thread.deletedAt);
+    }),
+  );
   it.effect.each(["thread"] as const)(
     "deleting a %s removes its thread-bound automations through the effect worker",
     (deletion) =>
@@ -3099,6 +3134,150 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect("keeps the office hierarchy through archive, transfer and recovery", () =>
+    Effect.gen(function* () {
+      const o = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("office-guard");
+      yield* seedProject({
+        projectId,
+        title: "Office",
+        workspaceRoot: "/workspace/project",
+        defaultModelSelection: null,
+        createdAt: "2026-09-07T00:00:00.000Z",
+      });
+      let sequence = 0;
+      const next = () => CommandId.make("office-guard-" + ++sequence);
+      const create = (
+        title: string,
+        office?: { role: "lead" } | { role: "director" | "worker"; departmentId: string },
+      ) =>
+        o.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          projectId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          commandId: next(),
+          threadId: ThreadId.make(title),
+          title,
+          ...(office ? { office } : {}),
+        });
+      const lead = ThreadId.make("Ash - Lead");
+      const director = ThreadId.make("Pikachu - Desarrollo");
+      const other = ThreadId.make("Charmander - Marketing");
+      const archive = (threadId: typeof director) =>
+        o.dispatch({ type: "thread.archive", commandId: next(), threadId });
+      const denied = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.flip,
+          Effect.map((e) => assert.instanceOf(e, Orchestrator.OrchestratorDispatchError)),
+        );
+      yield* create(lead, { role: "lead" });
+      yield* create(director, { role: "director", departmentId: "desarrollo" });
+      yield* create(other);
+      yield* denied(archive(other));
+      yield* denied(archive(lead));
+      yield* denied(create("Duplicate", { role: "director", departmentId: "desarrollo" }));
+      for (let i = 1; i <= 9; i++) {
+        const id = ThreadId.make("Raichu " + i + " - Test [Demo]");
+        yield* create(id);
+        const t = (yield* o.getThreadProjection(id)).thread;
+        assert.equal(t.nestedUnderThreadId, director);
+        yield* denied(
+          o.dispatch({
+            type: "thread.nest.set",
+            threadId: id,
+            parentThreadId: null,
+            commandId: next(),
+          }),
+        );
+      }
+      yield* denied(archive(director));
+      yield* denied(o.dispatch({ type: "thread.delete", threadId: director, commandId: next() }));
+      yield* denied(
+        o.dispatch({
+          type: "thread.office.set",
+          threadId: director,
+          office: null,
+          commandId: next(),
+        }),
+      );
+      const child = ThreadId.make("Raichu 1 - Test [Demo]");
+      yield* o.dispatch({
+        type: "thread.office.set",
+        threadId: child,
+        office: { role: "worker", departmentId: "marketing" },
+        title: "Charmeleon 2 - Test [Demo]",
+        commandId: next(),
+      });
+      assert.equal((yield* o.getThreadProjection(child)).thread.nestedUnderThreadId, other);
+      yield* archive(child);
+      yield* o.dispatch({ type: "thread.unarchive", threadId: child, commandId: next() });
+      assert.equal((yield* o.getThreadProjection(child)).thread.nestedUnderThreadId, other);
+      yield* denied(create("Missing", { role: "worker", departmentId: "legal" }));
+      yield* create("Ordinary");
+      yield* archive(ThreadId.make("Ordinary"));
+      const release = (threadId: ThreadId) =>
+        o.dispatch({
+          type: "thread.office.set",
+          threadId,
+          office: null,
+          releaseSeat: true,
+          title: "Former seat",
+          commandId: next(),
+        });
+      yield* denied(release(director));
+      yield* o.dispatch({
+        type: "thread.office.set",
+        threadId: director,
+        office: { role: "director", departmentId: "desarrollo" },
+        title: "Pikachu - Replacement",
+        commandId: next(),
+      });
+      assert.equal(
+        (yield* o.getThreadProjection(ThreadId.make("Raichu 9 - Test [Demo]"))).thread
+          .nestedUnderThreadId,
+        director,
+      );
+      const vacant = ThreadId.make("Squirtle - Legal");
+      yield* create(vacant, { role: "director", departmentId: "legal" });
+      const newcomer = ThreadId.make("Wartortle 1 - Report [Demo]");
+      const retirement = yield* Effect.all(
+        [
+          release(vacant).pipe(Effect.result),
+          create(newcomer, { role: "worker", departmentId: "legal" }).pipe(Effect.result),
+        ],
+        { concurrency: 2 },
+      );
+      assert.equal(retirement.filter((r) => r._tag === "Success").length, 1);
+      const remaining = (yield* o.getThreadProjection(vacant)).thread;
+      if (retirement[0]._tag === "Success") {
+        assert.isNull(remaining.office);
+        yield* archive(vacant);
+      } else {
+        assert.equal(remaining.office?.role, "director");
+        assert.equal((yield* o.getThreadProjection(newcomer)).thread.nestedUnderThreadId, vacant);
+      }
+      const raced = yield* Effect.all(
+        [
+          archive(director).pipe(Effect.result),
+          create("Raichu 10 - New [Demo]").pipe(Effect.result),
+        ],
+        { concurrency: 2 },
+      );
+      assert.equal(raced[0]._tag, "Failure");
+      assert.equal(raced[1]._tag, "Success");
+      assert.equal(
+        (yield* o.getThreadProjection(ThreadId.make("Raichu 10 - New [Demo]"))).thread
+          .nestedUnderThreadId,
+        director,
+      );
+    }),
+  );
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3348,6 +3527,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           office,
           ...(title === undefined ? {} : { title }),
         });
+      yield* orchestrator.dispatch({
+        threadId: nestParentId,
+        commandId: CommandId.make("legal-director"),
+        type: "thread.office.set",
+        office: { role: "director", departmentId: "legal" },
+        title: "Squirtle - Legal",
+      });
       yield* setOffice("lifecycle-office", seat, "Wartortle 1 - NDA [Acme]");
       const seatedShell = shellOf(yield* orchestrator.getShellSnapshot());
       assert.deepEqual(seatedShell.office, seat);
@@ -3355,6 +3541,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       // A plain thread by choice stays `null`: its title must not seat it again.
       yield* setOffice("lifecycle-office-leave", null, unnestedShell.title);
       assert.isNull(shellOf(yield* orchestrator.getShellSnapshot()).office);
+      yield* orchestrator.dispatch({
+        threadId: nestParentId,
+        commandId: CommandId.make("legal-retire"),
+        type: "thread.office.set",
+        office: null,
+        title: "Plain",
+        releaseSeat: true,
+      });
 
       const group = { id: "handoff", name: "Remote work" };
       const setGroup = (commandId: string, expectedGroup: typeof group | null = null) =>

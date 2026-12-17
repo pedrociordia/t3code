@@ -1,3 +1,4 @@
+import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -461,7 +462,12 @@ export function presentThreadShell(
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.nestedUnderThreadId ? { nestedUnderThreadId: thread.nestedUnderThreadId } : {}),
-    ...(thread.office === undefined ? {} : { office: thread.office }),
+    // Native provider helpers can inherit a label and a seat but do not take assignments.
+    ...(isProviderNativeSubagentThread(thread)
+      ? { office: null }
+      : thread.office === undefined
+        ? {}
+        : { office: thread.office }),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),

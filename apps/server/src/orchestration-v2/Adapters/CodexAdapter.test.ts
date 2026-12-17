@@ -3,6 +3,7 @@ import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { officeRuntimePolicy } from "../officeInstructions.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
 import {
@@ -217,10 +218,61 @@ describe("CodexAdapter runtime policy", () => {
       }),
   );
 
+  it.effect(
+    "keeps a director read-only on a turn and restart load, even with a writable override",
+    () =>
+      Effect.gen(function* () {
+        for (const role of ["director", "worker"] as const) {
+          const { thread, controller } = yield* openCodexHarness({ scenario: "office-" + role });
+          const office = officeRuntimePolicy({
+            title: "Renamed",
+            office: { role, departmentId: "example" },
+            nestedUnderThreadId: null,
+          });
+          assert.isDefined(office);
+          const runtimePolicy = {
+            ...CODEX_TEST_RUNTIME_POLICY,
+            runtimeMode: "full-access" as const,
+            office,
+            sandboxPolicy: { type: "dangerFullAccess" },
+          };
+          const turn = yield* CodexAdapter.buildCodexTurnStartParams({
+            nativeThreadId: "test",
+            codexInput: [{ type: "text", text: "Review the attachment." }],
+            runtimePolicy,
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+          });
+          assert.equal(turn.additionalContext?.["t3_code_office"]?.value, office.instructions);
+          assert.equal(
+            turn.sandboxPolicy?.type,
+            role === "director" ? "readOnly" : "dangerFullAccess",
+          );
+          if (role === "director") {
+            yield* thread.resume({ runtimePolicy });
+            const request = controller.requests().find((r) => r.method === "thread/resume");
+            assert.equal(
+              (request?.params as { sandbox: string } | undefined)?.sandbox,
+              "read-only",
+            );
+          }
+          yield* thread.resume({ runtimePolicy, restartContinuationRunId: RunId.make("restart") });
+          const resume = controller
+            .requests()
+            .filter((r) => r.method === "thread/resume")
+            .at(-1);
+          assert.equal(
+            (resume?.params as { sandbox: string } | undefined)?.sandbox,
+            role === "director" ? "read-only" : "danger-full-access",
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("derives concrete Codex turn policies from every PolarDex runtime mode", () =>
     Effect.gen(function* () {
       const build = (
         runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+        office?: ProviderAdapter.ProviderAdapterRuntimePolicy["office"],
       ) =>
         CodexAdapter.buildCodexTurnStartParams({
           nativeThreadId: `native-${runtimeMode}`,
@@ -229,6 +281,7 @@ describe("CodexAdapter runtime policy", () => {
             runtimeMode,
             interactionMode: "default",
             cwd: null,
+            ...(office === undefined ? {} : { office }),
           },
           modelSelection: {
             instanceId: ProviderInstanceId.make("codex"),
@@ -261,6 +314,14 @@ describe("CodexAdapter runtime policy", () => {
       });
       assert.equal(fullAccess.approvalsReviewer, "user");
       assert.equal(fullAccess.sandboxPolicy?.type, "dangerFullAccess");
+
+      for (const role of ["lead", "director", "worker"] as const) {
+        const seated = yield* build("full-access", { role, instructions: "" });
+        assert.equal(
+          seated.sandboxPolicy?.type,
+          role === "worker" ? "dangerFullAccess" : "readOnly",
+        );
+      }
     }),
   );
 

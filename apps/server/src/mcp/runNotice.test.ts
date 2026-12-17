@@ -22,41 +22,55 @@ it.effect.each([true, false])(
   (answersFor) =>
     Effect.gen(function* () {
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const sent = yield* Deferred.make<Parameters<OrchestratorV2["Service"]["dispatch"]>[0]>();
-      yield* notifyWhenRunEnds({
-        callerId: director,
-        threadId: worker.id,
-        projectId: worker.projectId,
-        runId: runId,
-        link: undefined,
-        answersFor,
-      }).pipe(
-        Effect.provideService(ThreadManagement.ThreadManagementService, {
-          ...threads,
-          waitForThread: () =>
-            Effect.succeed({
-              threadId: worker.id,
-              run: makeRun(worker.id, runId, now, { status: "completed" }),
-              timedOut: false,
+      const notice = (requested: RunId, effective: RunId) =>
+        Effect.gen(function* () {
+          const sent = yield* Deferred.make<Parameters<OrchestratorV2["Service"]["dispatch"]>[0]>();
+          yield* notifyWhenRunEnds({
+            callerId: director,
+            threadId: worker.id,
+            projectId: worker.projectId,
+            runId: requested,
+            link: undefined,
+            answersFor,
+          }).pipe(
+            Effect.provideService(ThreadManagement.ThreadManagementService, {
+              ...threads,
+              waitForThread: () =>
+                Effect.succeed({
+                  threadId: worker.id,
+                  run: makeRun(worker.id, requested, now, { status: "completed" }),
+                  resultRun: makeRun(worker.id, effective, now, { status: "completed" }),
+                  timedOut: false,
+                }),
+              dispatch: (command) =>
+                Deferred.succeed(sent, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
             }),
-          dispatch: (command) =>
-            Deferred.succeed(sent, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
-        }),
-        Effect.provideService(McpInvocationContext.McpInvocationContext, {
-          environmentId,
-          requestNamespace: "notice",
-          thread: {
-            threadId: director,
-            providerSessionId: "session",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
-          client: undefined,
-          issuedAt: 0,
-          capabilities: new Set(["orchestration" as const]),
-        }),
-      );
-      const command = yield* Deferred.await(sent);
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              environmentId,
+              requestNamespace: "notice",
+              thread: {
+                threadId: director,
+                providerSessionId: "session",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              },
+              client: undefined,
+              issuedAt: 0,
+              capabilities: new Set(["orchestration" as const]),
+            }),
+          );
+          const command = yield* Deferred.await(sent);
+          return command;
+        });
+      const effective = RunId.make("resumed");
+      const command = yield* notice(runId, effective);
+      const retry = yield* notice(effective, effective);
+      const later = RunId.make("next");
+      const other = yield* notice(later, later);
+      expect(command.commandId).toBe(retry.commandId);
+      expect(other.commandId).not.toBe(retry.commandId);
+      if (command.type === "message.dispatch" && retry.type === "message.dispatch")
+        expect(command.messageId).toBe(retry.messageId);
       expect(command).toMatchObject({ type: "message.dispatch", threadId: director });
-      expect(JSON.stringify(command).includes("t3_thread_organize")).toBe(answersFor);
+      expect(JSON.stringify(command)).not.toContain("archive it");
     }).pipe(Effect.provide(liveThreadsLayer)),
 );
