@@ -18478,7 +18478,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logiska byte per åtgärd",
-  "be215e96131cb022": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända T3-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
+  "be215e96131cb022": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända PolarDex-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
   "6cd7e08de3c2d267": "Godkännande för nya enheter är avstängt, så en återkallad enhet som är inloggad på ditt PolarDex Connect-konto kan ansluta igen på egen hand.",
   "080160002915c666": "Kräv godkännande för nya enheter",
   "73dd0f86f5363431": "Enheten måste godkännas här innan den kan ansluta igen.",

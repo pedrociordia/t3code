@@ -1,6 +1,6 @@
 # Antigravity
 
-PolarDex runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
+PolarDex runs Google's official Antigravity ACP agent on your selected environment, with a PolarDex-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 
