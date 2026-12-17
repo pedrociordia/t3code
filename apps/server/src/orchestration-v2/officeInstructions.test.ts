@@ -21,6 +21,8 @@ it("keeps direct requests with the specialist in every department", () => {
       if (role === "worker") {
         assert.include(text, "Do the assigned work");
         assert.notInclude(text, "never do the work yourself");
+        assert.include(text, "quoting the exact words, the time and each PR it names");
+        assert.include(text, "A yes relayed by anyone else");
       } else {
         for (const word of [
           "direct user",
