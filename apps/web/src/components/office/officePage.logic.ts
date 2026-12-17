@@ -8,6 +8,10 @@ import {
 import type { resolveSidebarThreadStatus } from "../sidebar/SidebarThreadRow";
 import type { OfficeScreen } from "./OfficeScreenGlyph";
 
+export const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
+export const directorPanelKey = (environmentId: string, threadId: string) =>
+  JSON.stringify([OPEN_STORAGE_KEY, environmentId, threadId]);
+
 export const officeThreadRef = (thread: EnvironmentThreadShell) => {
   const scoped = scopeThreadRef(thread.environmentId, thread.id);
   return { scoped, key: scopedThreadKey(scoped) };
@@ -84,3 +88,7 @@ export function officeHeadcount(threads: ReadonlyArray<EnvironmentThreadShell>) 
     needsYou: standings.filter(({ needsYou }) => needsYou).length,
   };
 }
+
+const titleOrder = new Intl.Collator(undefined, { numeric: true });
+export const byOfficeTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
+  titleOrder.compare(left.title, right.title);

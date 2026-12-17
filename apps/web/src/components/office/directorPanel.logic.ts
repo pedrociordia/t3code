@@ -8,7 +8,7 @@ import {
 } from "@t3tools/shared/officeIdentity";
 
 import { officeIdentityOfThread, officeThreads } from "../../lib/office";
-import { officeRank, officeStanding, timeOf } from "./officePage.logic";
+import { byOfficeTitle, officeRank, officeStanding, timeOf } from "./officePage.logic";
 
 export interface DirectorPanelMember {
   readonly thread: EnvironmentThreadShell;
@@ -42,11 +42,8 @@ export interface DirectorPanelDepartment {
 const newestFirst = (left: DirectorPanelRow, right: DirectorPanelRow) =>
   timeOf(right.at) - timeOf(left.at);
 
-const titleOrder = new Intl.Collator(undefined, { numeric: true });
-const byTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
-  titleOrder.compare(left.title, right.title);
 const byRankThenTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
-  officeRank(left) - officeRank(right) || byTitle(left, right);
+  officeRank(left) - officeRank(right) || byOfficeTitle(left, right);
 
 /** The rooms a thread answers for: a director's own, or every one for the trainer. */
 function roomsOf(

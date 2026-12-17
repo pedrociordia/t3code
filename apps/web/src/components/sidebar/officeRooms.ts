@@ -176,10 +176,8 @@ export function officeTeamStandings(
 
 const seatedClones = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
 
-/**
- * Lists every agent with its own director: one whose chain of parents reaches no director or
- * trainer, such as after its parent was archived, hangs from the director of its department.
- */
+/** Display the seat hierarchy even when a legacy link points to a different
+ * department or an ordinary chat. Never rewrite storage or choose among duplicate seats. */
 export function seatOfficeThreads(
   threads: readonly EnvironmentThreadShell[],
   seatOf: (thread: EnvironmentThreadShell) => {
@@ -187,47 +185,32 @@ export function seatOfficeThreads(
     readonly departmentId: string | null;
   },
 ): readonly EnvironmentThreadShell[] {
-  const present = new Map(
-    threads
-      .filter((thread) => thread.archivedAt === null)
-      .map(
-        (thread) =>
-          [
-            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-            { thread, ...seatOf(thread) },
-          ] as const,
-      ),
-  );
-  const deskOf = (thread: EnvironmentThreadShell, departmentId: string) =>
-    `${thread.environmentId} ${departmentId}`;
-  const directorIds = new Map(
-    [...present.values()].flatMap(({ thread, kind, departmentId }) =>
-      kind === "director" && departmentId !== null
-        ? [[deskOf(thread, departmentId), thread.id] as const]
-        : [],
-    ),
-  );
-  if (directorIds.size === 0) return threads;
-  const answersToSomeone = (thread: EnvironmentThreadShell) => {
-    const seen = new Set<string>();
-    let above = nestedParentKey(thread);
-    while (above !== null && !seen.has(above)) {
-      seen.add(above);
-      const superior = present.get(above);
-      if (superior === undefined) return false;
-      if (superior.kind === "director" || superior.kind === "trainer") return true;
-      above = nestedParentKey(superior.thread);
-    }
-    return false;
-  };
+  const present = threads
+    .filter((t) => t.archivedAt === null)
+    .map((thread) => ({ thread, ...seatOf(thread) }));
+  const desks = new Map<string, EnvironmentThreadShell["id"] | null>();
+  const desk = (thread: EnvironmentThreadShell, departmentId: string | null) =>
+    JSON.stringify([thread.environmentId, departmentId]);
+  for (const { thread, kind, departmentId } of present) {
+    if (kind !== "trainer" && (kind !== "director" || departmentId === null)) continue;
+    const key = desk(thread, kind === "trainer" ? null : departmentId);
+    desks.set(key, desks.has(key) ? null : thread.id);
+  }
   const moved = new Map<EnvironmentThreadShell, EnvironmentThreadShell>();
-  for (const { thread, kind, departmentId } of present.values()) {
-    if (kind !== "agent" || departmentId === null) continue;
-    const directorId = directorIds.get(deskOf(thread, departmentId));
-    if (directorId === undefined || answersToSomeone(thread)) continue;
+  for (const { thread, kind, departmentId } of present) {
+    if (kind === undefined) continue;
+    const parent =
+      kind === "agent"
+        ? departmentId === null
+          ? null
+          : (desks.get(desk(thread, departmentId)) ?? null)
+        : kind === "director"
+          ? (desks.get(desk(thread, null)) ?? null)
+          : null;
+    if ((thread.nestedUnderThreadId ?? null) === parent && thread.group == null) continue;
     let clone = seatedClones.get(thread);
-    if (clone?.nestedUnderThreadId !== directorId) {
-      clone = { ...thread, nestedUnderThreadId: directorId };
+    if (!clone || clone.nestedUnderThreadId !== parent) {
+      clone = { ...thread, nestedUnderThreadId: parent, group: null };
       seatedClones.set(thread, clone);
     }
     moved.set(thread, clone);

@@ -143,7 +143,7 @@ import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAnd
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { useLocalStorage } from "../hooks/useLocalStorage";
+import { useLocalStorage, writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import {
   useEnvironmentIdentities,
@@ -273,7 +273,7 @@ import {
 import { sidebarNestRows, useSidebarFolds } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
 import { resolveOfficeDrop, useSeatDroppedThread } from "./sidebar/officeDrop";
-import { officeRank } from "./office/officePage.logic";
+import { directorPanelKey, byOfficeTitle, officeRank } from "./office/officePage.logic";
 import {
   officeAgentKeys,
   officeRoomRows,
@@ -659,6 +659,7 @@ function useSidebarThreads(input: {
     threads,
     searchableThreads: [
       ...officeThreads,
+      ...partition.unplacedWorkers,
       ...pinnedThreads,
       ...activeThreads,
       ...snoozedThreads,
@@ -767,33 +768,53 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
+  const identityOf = (thread: EnvironmentThreadShell) =>
+    officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId));
+  // A quiet or paused seat stays in the room. This changes presentation only.
   const leadKeys = new Set(
     threads
-      .filter(
-        (thread) =>
-          thread.settledOverride !== "settled" &&
-          !effectiveSnoozed(thread, { now: preciseNow }) &&
-          officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId))
-            ?.kind === "trainer",
-      )
+      .filter((thread) => {
+        const kind = identityOf(thread)?.kind;
+        return thread.archivedAt === null && (kind === "trainer" || kind === "director");
+      })
       .map(threadShellKey),
   );
   const agentKeys = officeAgentKeys(threads, leadKeys, {
-    identityOf: (thread) =>
-      officeIdentityOfThread(thread, officeDepartmentsIn(serverConfigs, thread.environmentId)),
-    isAway: (thread, identity) =>
-      thread.archivedAt !== null ||
-      effectiveSnoozed(thread, { now: preciseNow }) ||
-      (identity.kind !== "agent" && thread.settledOverride === "settled"),
+    identityOf,
+    isAway: (thread) => thread.archivedAt !== null,
   });
   const overrideDroppedThread = resolveDroppedThread(optimisticDrop);
   // Availability gates dragging only; sorting stays consistent across clients.
+  const scopedEnvironments =
+    scopedProjectKeys === null
+      ? null
+      : new Set(
+          threads
+            .filter((t) => scopedProjectKeys.has(`${t.environmentId}:${t.projectId}`))
+            .map((t) => t.environmentId),
+        );
+  // Keep the headings of scoped machines. A vacant or ambiguous desk is accessible
+  // through the office and search, never as an independent item under another room.
+  const unplacedWorkers: EnvironmentThreadShell[] = [];
+  const scoped = threads.filter((t) => {
+    const key = threadShellKey(t);
+    if (
+      scopedProjectKeys !== null &&
+      !scopedProjectKeys.has(`${t.environmentId}:${t.projectId}`) &&
+      !(leadKeys.has(key) && scopedEnvironments?.has(t.environmentId))
+    )
+      return false;
+    if (t.archivedAt === null && !agentKeys.has(key) && identityOf(t)?.kind === "agent") {
+      unplacedWorkers.push(t);
+      return false;
+    }
+    return true;
+  });
   const partition = partitionThreadList({
-    threads,
+    threads: scoped,
     now: preciseNow,
-    scopedProjectKeys,
     delegatedUnderParent,
-    listedKeys: agentKeys,
+    listedKeys: new Set([...leadKeys, ...agentKeys]),
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
     sortActiveBySend,
@@ -812,9 +833,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // The office keeps its own order, so its rows have no place to drag to.
   for (const thread of office.officeThreads) draggableThreadKeys.delete(threadShellKey(thread));
   return {
-    officeThreads: nestThreadList(office.officeThreads, { rankOf: officeRank }).map(
-      ({ thread }) => thread,
-    ),
+    unplacedWorkers,
+    officeThreads: nestThreadList(office.officeThreads, {
+      rankOf: officeRank,
+      compareSiblings: (a, b) =>
+        identityOf(a)?.kind === "agent" && identityOf(b)?.kind === "agent"
+          ? byOfficeTitle(a, b)
+          : 0,
+    }).map(({ thread }) => thread),
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? office.otherThreads
@@ -1468,6 +1494,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const seatDroppedThread = useSeatDroppedThread(openDepartment);
   const {
     officeThreads,
+    unplacedWorkers,
     pinnedThreads,
     draggableThreadKeys: listedDraggableThreadKeys,
     activeThreads,
@@ -1805,6 +1832,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
     );
     const query = threadSearch.query;
+    enterOfficeRoom(ref);
     navigateToThread(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   };
@@ -1873,6 +1901,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
+  // Only deliberate row activation opens a folded panel. History navigation keeps its state.
+  const enterOfficeRoom = (ref: ScopedThreadRef) => {
+    const key = scopedThreadKey(ref);
+    if (officeDirectorKeys.has(key))
+      writeLocalStorageValue(
+        directorPanelKey(ref.environmentId, ref.threadId),
+        true,
+        true,
+        Schema.Boolean,
+      );
+    openDepartment(key);
+  };
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
@@ -1896,12 +1936,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    openDepartment(threadKey);
+    enterOfficeRoom(threadRef);
     navigateToThread(threadRef);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
   const activateThread = useStableCallback((threadRef: ScopedThreadRef) => {
-    openDepartment(scopedThreadKey(threadRef));
+    enterOfficeRoom(threadRef);
     navigateToThread(threadRef);
   });
 
@@ -4225,6 +4265,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       )
                         continue;
                       items.push(renderThreadRow(thread, "active"));
+                    }
+                    if (unplacedWorkers.length > 0) {
+                      items.push(
+                        <li key="unplaced-office-seats">
+                          <button
+                            type="button"
+                            data-office-unplaced=""
+                            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm text-muted-foreground hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                            onClick={() => void router.navigate({ to: "/office" })}
+                          >
+                            <span>
+                              {gt`Workers awaiting a director`} · {unplacedWorkers.length}
+                            </span>
+                            <span className="text-foreground">{gt`Open the office`}</span>
+                          </button>
+                        </li>,
+                      );
                     }
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {

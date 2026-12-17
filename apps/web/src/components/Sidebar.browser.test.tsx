@@ -1489,7 +1489,7 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     title,
     nestedUnderThreadId: parent == null ? null : ThreadId.make(`thread-${parent}`),
   });
-  const threads = [
+  const threads: EnvironmentThreadShell[] = [
     seat(0, "Ash - Lead"),
     seat(1, "Pikachu - Engineering", 0),
     seat(2, "Raichu 1 - Library [Acme]", 1),
@@ -1498,7 +1498,53 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     seat(5, "Charmeleon 1 - Layout [North] [North]", 4),
     seat(6, "Squirtle - Legal", 0),
     seat(7, "Raichu 3 - Review [Architecture and international design studio]", 1),
-    ...Array.from({ length: 28 }, (_, i) => threadShell(workspace.id, i + 10)),
+    { ...seat(8, "Abra - SEO y GEO"), settledOverride: "settled" as const },
+    seat(9, "Ordinary script"),
+    ...[14, 15, 13, 12, 9, 10, 3, 1].map((n, index): EnvironmentThreadShell => ({
+      ...seat(
+        10 + index,
+        `Kadabra ${n} - Review [Studio]`,
+        [9, 0, 1, 4, 8, undefined, 9, undefined][index],
+      ),
+      ...(index === 0 ? { settledOverride: "settled" as const } : {}),
+      ...(index === 4 ? { snoozedUntil: "2099-01-01T00:00:00.000Z" } : {}),
+      ...(index > 5
+        ? {
+            runtime: {
+              status: "running",
+              activeRunId: RunId.make("active-" + n),
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerName: "codex",
+              lastError: null,
+              updatedAt: "2026-06-20T00:05:00.000Z",
+            },
+            latestRun: {
+              runId: RunId.make("active-" + n),
+              status: "running",
+              requestedAt: "2026-06-20T00:00:00.000Z",
+              startedAt: "2026-06-20T00:00:00.000Z",
+              completedAt: null,
+              assistantMessageId: null,
+            },
+          }
+        : {}),
+    })),
+    seat(18, "Mew - Comercial", 0),
+    {
+      ...seat(19, "Mewtwo 2 - Billing [Studio]", 8),
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("active-sales"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    },
+    seat(20, "Wartortle 2 - Review [Studio]", 9),
+    seat(21, "Zubat - Finanzas", 0),
+    { ...seat(22, "Investigate", 9), office: { role: "worker" as const, departmentId: "idi" } },
+    ...Array.from({ length: 28 }, (_, i) => threadShell(workspace.id, i + 23)),
   ];
   const keys = threads.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
   const stored = "t3code:sidebar:collapsed-nests";
@@ -1548,7 +1594,7 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
       createRoute({ getParentRoute: () => root, path: "/" }),
       createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/local/thread-0"] }),
+    history: createMemoryHistory({ initialEntries: ["/local/thread-16"] }),
     disableGlobalCatchBoundary: true,
   });
   await using screen = await render(
@@ -1574,6 +1620,51 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     await userEvent.click(row(i));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/local/thread-${i}`));
   };
+  expect(row(8)).toBeTruthy();
+  const members = [10, 11, 12, 13, 14, 15, 16, 17];
+  const panelKey = JSON.stringify([
+    "t3code:director-panel-open:v1",
+    workspace.environmentId,
+    threads[8]!.id,
+  ]);
+  localStorage.setItem(panelKey, "false");
+  stack.defer(() => localStorage.removeItem(panelKey));
+  const onlyTeam = (director: number | null, team: number[]) => {
+    for (const n of [2, 3, 5, 7, ...members, 19, 20]) {
+      if (!team.includes(n)) expect(row(n), String(n)).toBeNull();
+      else {
+        expect(
+          row(n)?.closest("[data-office-director]")?.getAttribute("data-office-director"),
+        ).toBe(keys[director!]);
+        expect(
+          screen.container.querySelectorAll(`[data-sidebar-row="${keys[n]}"]:not([inert] *)`),
+        ).toHaveLength(1);
+      }
+    }
+    for (const n of [0, 1, 4, 6, 8, 18, 21]) expect(row(n)).toBeTruthy();
+  };
+  onlyTeam(null, []);
+  expect(row(22)).toBeNull();
+  expect(screen.container.querySelector("[data-office-unplaced]")?.textContent).toContain("1");
+
+  await click(8);
+  await vi.waitFor(() => expect(row(17)).toBeTruthy());
+  expect(localStorage.getItem(panelKey)).toBe("true");
+  onlyTeam(8, members);
+  expect(row(9).closest("[data-office-director]")).toBeNull();
+  expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
+  expect(row(17).getBoundingClientRect().top).toBeLessThan(row(16).getBoundingClientRect().top);
+  await page.viewport(390, 744);
+  await click(16);
+  onlyTeam(8, members);
+  await click(18);
+  onlyTeam(18, [19]);
+  await click(6);
+  onlyTeam(6, [20]);
+  await click(8);
+  onlyTeam(8, members);
+  await click(0);
+  await vi.waitFor(() => expect(row(16)).toBeNull());
   await userEvent.hover(row(1));
   expect(row(2)).toBeNull();
   await click(1);
@@ -1647,7 +1738,9 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
   await click(0);
   expect(row(5)).toBeNull();
   await click(6);
-  expect(row(6).hasAttribute("aria-expanded")).toBe(false);
+  onlyTeam(6, [20]);
+  await click(21);
+  expect(row(21).hasAttribute("aria-expanded")).toBe(false);
   row(1).focus();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(row(2)).toBeTruthy());

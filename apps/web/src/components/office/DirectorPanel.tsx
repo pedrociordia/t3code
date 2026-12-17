@@ -35,9 +35,13 @@ import {
 } from "./directorPanel.logic";
 import { MemberDetails, type MemberDetailsSubject } from "./MemberDetails";
 import { memberName, memberWork } from "./officeMember";
-import { officeAtRest, officeThreadRef } from "./officePage.logic";
+import {
+  directorPanelKey,
+  OPEN_STORAGE_KEY,
+  officeAtRest,
+  officeThreadRef,
+} from "./officePage.logic";
 
-const OPEN_STORAGE_KEY = "t3code:director-panel-open:v1";
 const ROWS_AT_FIRST = 4;
 const DEPARTMENT_DOING_MAX = 2;
 
@@ -428,7 +432,7 @@ export function DirectorPanel(props: {
   const threads = useQuietThreadShells();
   const [initial] = useLocalStorage(OPEN_STORAGE_KEY, true, Schema.Boolean);
   const [open, setOpen] = useLocalStorage(
-    JSON.stringify([OPEN_STORAGE_KEY, thread.environmentId, thread.id]),
+    directorPanelKey(thread.environmentId, thread.id),
     initial,
     Schema.Boolean,
   );

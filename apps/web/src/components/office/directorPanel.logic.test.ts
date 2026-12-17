@@ -8,8 +8,8 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { officeIdentityOfThread } from "../../lib/office";
-import { officeAgentKeys } from "../sidebar/officeRooms";
+import { officeDepartmentOfThread, officeIdentityOfThread } from "../../lib/office";
+import { officeAgentKeys, seatOfficeThreads, splitOfficeThreads } from "../sidebar/officeRooms";
 import { directorPanelData, memberStory } from "./directorPanel.logic";
 import { officeHeadcount } from "./officePage.logic";
 
@@ -94,6 +94,46 @@ describe("directorPanelData", () => {
     expect(asks.map((row) => row.thread.id)).toEqual(["raichu-2"]);
     expect(directorPanelData(pikachu, office, DEFAULT_OFFICE_DEPARTMENTS).departments).toEqual([]);
   });
+});
+
+it("seats every department in its own environment despite unrelated, stale or absent links", () => {
+  const roster = [
+    threads[0]!,
+    shell("plain", "Ordinary script"),
+    ...DEFAULT_OFFICE_DEPARTMENTS.flatMap((d) => [
+      shell(d.id, d.directorSpecies, {
+        office: { role: "director", departmentId: d.id },
+        nestedUnderThreadId: ThreadId.make("plain"),
+      }),
+      ...["ash", "plain", "marketing", null].map((owner, j) =>
+        shell(d.id + j, d.workerSpecies + " " + (j + 1) + " - Review [Studio]", {
+          office: { role: "worker", departmentId: d.id },
+          nestedUnderThreadId: owner === null ? null : ThreadId.make(owner),
+        }),
+      ),
+    ]),
+  ];
+  const seat = (t: EnvironmentThreadShell) => ({
+    kind: officeIdentityOfThread(t, DEFAULT_OFFICE_DEPARTMENTS)?.kind,
+    departmentId: officeDepartmentOfThread(t, DEFAULT_OFFICE_DEPARTMENTS)?.id ?? null,
+  });
+  const result = seatOfficeThreads(roster, seat);
+  const split = splitOfficeThreads(
+    result,
+    new Set([scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make("ash")))]),
+  );
+  expect(split.otherThreads.map((t) => t.id)).toEqual(["plain"]);
+  for (const t of split.officeThreads) {
+    if (t.office?.role === "worker") expect(t.nestedUnderThreadId).toBe(t.office.departmentId);
+    if (t.office?.role === "director") expect(t.nestedUnderThreadId).toBe("ash");
+  }
+  expect(roster[2]!.nestedUnderThreadId).toBe("plain");
+  const remote = {
+    ...roster[3]!,
+    environmentId: EnvironmentId.make("remote"),
+    nestedUnderThreadId: null,
+  };
+  expect(seatOfficeThreads([...roster, remote], seat).at(-1)).toBe(remote);
 });
 
 describe("officeAgentKeys", () => {

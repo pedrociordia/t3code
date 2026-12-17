@@ -45,6 +45,7 @@ export function nestThreadList<T extends NestableThread>(
     readonly collapsedKeys?: ReadonlySet<string>;
     readonly visibleKey?: string | null;
     readonly rankOf?: (thread: T) => number;
+    readonly compareSiblings?: (left: T, right: T) => number;
   } = {},
 ): ReadonlyArray<ThreadNestRow<T>> {
   const keys = threads.map(threadKeyOf);
@@ -82,6 +83,7 @@ export function nestThreadList<T extends NestableThread>(
       siblings.sort(
         (left, right) =>
           treeRank(left) - treeRank(right) ||
+          options.compareSiblings?.(left, right) ||
           Date.parse(left.createdAt) - Date.parse(right.createdAt),
       );
   }

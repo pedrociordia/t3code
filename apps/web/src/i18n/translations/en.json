@@ -7852,6 +7852,7 @@
   "90ed733a01d81862": ["No active threads in ", ["project"]],
   "88ebc386a522f422": "No threads in these projects yet",
   "cbe7b2d6bc34a814": ["No threads in ", ["project"], " yet"],
+  "ac24fcb93c4fdc04": "Workers awaiting a director",
   "9d9449dceadb1b2c": [
     [
       "count",

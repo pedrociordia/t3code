@@ -690,7 +690,7 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
-  /** A subagent that works in the office, so clients list it even when idle. */
+  /** An office seat that must survive idle and older-thread pagination. */
   readonly isOfficeAgent: boolean;
 }
 
@@ -12887,8 +12887,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
-        readonly subagent_title: string | null;
-        readonly subagent_office: string | null;
+        readonly seat_title: string | null;
+        readonly seat_office: string | null;
       }>`
         SELECT
           t.thread_id,
@@ -12917,11 +12917,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
           ) AS has_remote_tasks,
-          -- Outside the index, so only subagents read their row.
-          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
-            THEN t.title END AS subagent_title,
-          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
-            THEN t.payload_json -> '$.office' END AS subagent_office
+          -- Read seat fields only for rows that could be omitted.
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent' OR ${indexedField("$.settledOverride")} = 'settled'
+            THEN t.title END AS seat_title,
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent' OR ${indexedField("$.settledOverride")} = 'settled'
+            THEN t.payload_json -> '$.office' END AS seat_office
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
@@ -12951,10 +12951,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
         isOfficeAgent:
-          row.subagent_title !== null &&
-          (row.subagent_office === null
-            ? isOfficeAgentThread({ title: row.subagent_title })
-            : row.subagent_office !== "null"),
+          row.seat_title !== null &&
+          (row.seat_office === null
+            ? row.relationship_to_parent === "subagent"
+              ? isOfficeAgentThread({ title: row.seat_title })
+              : parseOfficeTitle(row.seat_title) !== null
+            : row.seat_office !== "null"),
       }));
     }, Effect.mapError(shellSnapshotReadError));
 
