@@ -13,6 +13,7 @@ import {
   officeDepartmentProblem,
   officeLeaveTitle,
   officeReportExcerpt,
+  officeSendProblem,
   parseOfficeTitle,
   planOfficeSeat,
   resolveOfficeSeat,
@@ -210,5 +211,17 @@ describe("office seats", () => {
     expect(officeDepartmentProblem({ ...candidate, name: "legal" }, departments)).toBe(
       "name_taken",
     );
+  });
+
+  it("gives a worker only its own department's work, for the client its title names", () => {
+    const busy = thread("busy", "Charmeleon 1 - Revisión de montaje [ESTEVANO Hoteles]");
+    const send = (sender: typeof director, client?: string) =>
+      officeSendProblem({ sender, target: busy, departments, client })?.kind ?? null;
+    expect(send(director)).toBe("client_missing");
+    expect(send(director, "bodas.center")).toBe("client_mismatch");
+    expect(send(director, "Estevano")).toBeNull();
+    expect(send(thread("legal", "Squirtle - Legal"), "ESTEVANO Hoteles")).toBe("other_department");
+    expect(send(lead)).toBeNull();
+    expect(send(thread("sibling", "Charmeleon 2 - Reels [WeSound]"))).toBeNull();
   });
 });

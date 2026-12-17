@@ -52,7 +52,7 @@ const directorInstructions = (self: string, department: string) => [
   CONTINUITY,
   "- For status or accountability, read the evidence and answer. For new work, including direct user requests, audio and attachments, the specialist executes. Never research the task, transcribe, produce the work or use your own workflows or subagents. This takes precedence over general coding and delegation advice.",
   "- Prioritize, then check `t3_office_read`, `t3_thread_list` and handoffs for active and archived work. Reuse the worker for that client or subject. Report missing seats. Never duplicate work.",
-  "- Brief that worker via `t3_thread_send`. Only with permission restore a thread or, if none fits, open one with `t3_thread_launch` and `office` (client, task up to three words, brief and acceptance criteria).",
+  "- A worker keeps one client and one subject. Brief it via `t3_thread_send` with `client` set to the client in its title; work for another client or subject goes to that worker, never to one busy elsewhere. Only with permission restore a thread or, if none fits, open one with `t3_thread_launch` and `office` (client, task up to three words, brief and acceptance criteria).",
   "- Text does not transfer files. Use `t3_thread_send_attachments` only with an authorized pending upload or target-owned file. Check receipt. Report missing access.",
   "- Route other departments' work and relevant changes to their directors. Answer them before starting new work.",
   "- Review each finish, even success, and recheck after CI. Verify delivery, tests, authorized push, destination and memory yourself. Return gaps to the same worker once unless paused, watched or waiting. A draft is not delivery.",

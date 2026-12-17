@@ -355,6 +355,53 @@ export function officeIdentityOf(
       };
 }
 
+export type OfficeSendProblem =
+  | { readonly kind: "other_department"; readonly department: OfficeDepartment }
+  | { readonly kind: "client_missing" | "client_mismatch"; readonly customer: string };
+
+const clientKey = (name: string) =>
+  ` ${name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+
+/** "Estevano" names the same client as "ESTEVANO Hoteles"; "WeSound" does not. */
+export function sameOfficeClient(left: string, right: string): boolean {
+  const a = clientKey(left);
+  const b = clientKey(right);
+  return a.trim() !== "" && b.trim() !== "" && (a.includes(b) || b.includes(a));
+}
+
+type OfficeSender = Partial<NativeOrigin> & {
+  readonly title: string;
+  readonly office?: OfficeSeat | null | undefined;
+};
+
+/**
+ * Why an office member may not send this to a worker, or null. A worker takes work only from its
+ * own department, and from its director only for the client its title names.
+ */
+export function officeSendProblem(input: {
+  readonly sender: OfficeSender;
+  readonly target: OfficeSender;
+  readonly departments: ReadonlyArray<OfficeDepartment>;
+  readonly client?: string | undefined;
+}): OfficeSendProblem | null {
+  const from = resolveOfficeSeat(input.sender, input.departments);
+  const to = resolveOfficeSeat(input.target, input.departments);
+  if (from === null || from.role === "lead" || to?.role !== "worker") return null;
+  if (from.department !== null && to.department !== null && from.department.id !== to.department.id)
+    return { kind: "other_department", department: to.department };
+  if (from.role !== "director") return null;
+  const named = parseOfficeTitle(input.target.title);
+  const customer = named?.kind === "agent" ? named.customer : null;
+  if (customer === null) return null;
+  if (input.client === undefined) return { kind: "client_missing", customer };
+  return sameOfficeClient(input.client, customer) ? null : { kind: "client_mismatch", customer };
+}
+
 const OFFICE_IDENTITY_KIND = {
   lead: "trainer",
   director: "director",

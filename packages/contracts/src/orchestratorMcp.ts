@@ -630,6 +630,12 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   threadId: ThreadId,
   message: OrchestratorMcpPrompt,
   mode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
+  client: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "Office directors: the client this message is about. A worker titled `[Client]` refuses a send without it or for another client.",
+    }),
+  ),
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
       description:

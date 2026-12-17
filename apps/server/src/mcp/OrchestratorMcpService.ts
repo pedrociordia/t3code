@@ -74,7 +74,7 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
-import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
+import { officeSendProblem, resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -1559,6 +1559,32 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  const assertOfficeSend = Effect.fn("OrchestratorMcpService.assertOfficeSend")(function* (
+    sender: Parameters<typeof officeSendProblem>[0]["sender"],
+    target: Parameters<typeof officeSendProblem>[0]["target"],
+    client: string | undefined,
+  ) {
+    if (resolveOfficeSeat(sender, []) === null || resolveOfficeSeat(target, []) === null) return;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    const problem = officeSendProblem({
+      sender,
+      target,
+      departments: settings.office.departments,
+      client,
+    });
+    if (problem === null) return;
+    return yield* failure(
+      "invalid_request",
+      problem.kind === "other_department"
+        ? `Nothing was sent: that worker belongs to ${problem.department.name}. Send the work to that department's director.`
+        : problem.kind === "client_missing"
+          ? `Nothing was sent: this worker works for ${problem.customer}. Resend with client:"${problem.customer}" if the message is about that work. Work for another client goes to that client's worker, or a new one.`
+          : `Nothing was sent: this worker works for ${problem.customer}, not ${client}. Send it to the worker for ${client}, or open one with t3_thread_launch and office.`,
+    );
+  });
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
@@ -4170,6 +4196,7 @@ const make = Effect.gen(function* () {
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
+      if (parent !== undefined) yield* assertOfficeSend(parent.thread, target.thread, input.client);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
