@@ -79,62 +79,88 @@ export function setNotificationBadge(count: number) {
 }
 
 type NotificationSound = "completion" | "input";
+type Motif = ReadonlyArray<readonly [number | null, number]>;
 
-// Original chiptunes in the Game Boy's voice: one pulse channel, stepped volume, no samples.
-// [MIDI note or a rest, seconds]
-const CHIPTUNES: Record<
-  NotificationSound,
-  { readonly duty: number; readonly notes: ReadonlyArray<readonly [number | null, number]> }
-> = {
-  // A bright climb that lands an octave up: done.
-  completion: {
-    duty: 0.25,
-    notes: [
-      [72, 0.06],
-      [76, 0.06],
-      [79, 0.06],
-      [84, 0.24],
+// Original chiptunes in the voice of the Game Boy's wave channel: a 4-bit triangle, low and soft, so an
+// office full of agents can finish work without the room ringing. Each alert has a few motifs and never
+// plays the same one twice in a row. [MIDI note or a rest, seconds]
+const MOTIFS: Record<NotificationSound, ReadonlyArray<Motif>> = {
+  // Short rising phrases that settle: done.
+  completion: [
+    [
+      [67, 0.07],
+      [72, 0.16],
     ],
-  },
-  // Two quick double knocks: someone needs you.
-  input: {
-    duty: 0.125,
-    notes: [
-      [81, 0.07],
-      [null, 0.03],
-      [88, 0.09],
-      [null, 0.12],
-      [81, 0.07],
-      [null, 0.03],
-      [88, 0.14],
+    [
+      [64, 0.06],
+      [67, 0.06],
+      [72, 0.15],
     ],
-  },
+    [
+      [69, 0.07],
+      [76, 0.15],
+    ],
+    [
+      [62, 0.06],
+      [66, 0.06],
+      [69, 0.15],
+    ],
+    [
+      [65, 0.06],
+      [69, 0.06],
+      [72, 0.14],
+    ],
+  ],
+  // Phrases that stay open, like a question: someone needs you.
+  input: [
+    [
+      [72, 0.07],
+      [null, 0.05],
+      [72, 0.11],
+    ],
+    [
+      [74, 0.07],
+      [69, 0.13],
+    ],
+    [
+      [67, 0.06],
+      [71, 0.06],
+      [69, 0.13],
+    ],
+  ],
 };
-const CHIP_GAIN = 0.14;
-const CHIP_EDGE_SECONDS = 0.002;
+/** Peak level. A triangle carries little energy, so this sits well under a system alert. */
+const CHIP_GAIN = 0.07;
+const CHIP_ATTACK_SECONDS = 0.006;
+const CHIP_RELEASE_SECONDS = 0.02;
+/** A burst of agents finishing chimes once; a lone alert after a pause always plays. */
+const QUIET_SECONDS: Record<NotificationSound, number> = { completion: 4, input: 2.5 };
 
-function renderChiptune(context: BaseAudioContext, sound: NotificationSound): AudioBuffer {
-  const { duty, notes } = CHIPTUNES[sound];
+function renderMotif(context: BaseAudioContext, motif: Motif): AudioBuffer {
   const rate = context.sampleRate;
-  const counts = notes.map(([, seconds]) => Math.round(seconds * rate));
+  const counts = motif.map(([, seconds]) => Math.round(seconds * rate));
   const buffer = context.createBuffer(
     1,
     counts.reduce((sum, count) => sum + count, 0),
     rate,
   );
   const data = buffer.getChannelData(0);
-  const edge = Math.max(1, Math.round(CHIP_EDGE_SECONDS * rate));
+  const attack = Math.max(1, Math.round(CHIP_ATTACK_SECONDS * rate));
+  const release = Math.max(1, Math.round(CHIP_RELEASE_SECONDS * rate));
   let offset = 0;
-  notes.forEach(([midi], index) => {
+  motif.forEach(([midi], index) => {
     const count = counts[index]!;
     if (midi !== null) {
       const period = rate / (440 * 2 ** ((midi - 69) / 12));
       for (let i = 0; i < count; i++) {
-        // The hardware envelope falls in steps, not a smooth fade.
-        const level = CHIP_GAIN * (1 - Math.floor((i / count) * 8) / 12);
-        // A short ramp at each edge keeps the square from clicking on modern speakers.
-        const ramp = Math.min(1, i / edge, (count - i) / edge);
-        data[offset + i] = ((i % period) / period < duty ? 1 : -1) * level * ramp;
+        const phase = (i % period) / period;
+        const triangle = 1 - 4 * Math.abs(phase - 0.5);
+        // Sixteen steps, as the wave channel stores it: the chip colour without the square's buzz.
+        const stepped = Math.round(triangle * 7.5) / 7.5;
+        // A soft attack, a gentle fall and a release ramp, so no note starts or stops with a click.
+        const envelope =
+          Math.min(1, i / attack, (count - i) / release) * Math.exp((-2.2 * i) / count);
+        data[offset + i] = stepped * CHIP_GAIN * envelope;
       }
     }
     offset += count;
@@ -143,15 +169,25 @@ function renderChiptune(context: BaseAudioContext, sound: NotificationSound): Au
 }
 
 let audioContext: AudioContext | undefined;
-const buffers = new Map<NotificationSound, AudioBuffer>();
-/** When each sound's current playback ends, on the audio context's clock. */
-const playingUntil = new Map<NotificationSound, number>();
+const buffers = new Map<Motif, AudioBuffer>();
+const lastMotif = new Map<NotificationSound, number>();
+/** When each sound may play again, on the audio context's clock. */
+const quietUntil = new Map<NotificationSound, number>();
 
-function notificationBuffer(context: AudioContext, sound: NotificationSound): AudioBuffer {
-  let buffer = buffers.get(sound);
+function nextMotif(sound: NotificationSound): Motif {
+  const motifs = MOTIFS[sound];
+  const last = lastMotif.get(sound);
+  let index = Math.floor(Math.random() * motifs.length);
+  if (motifs.length > 1 && index === last) index = (index + 1) % motifs.length;
+  lastMotif.set(sound, index);
+  return motifs[index]!;
+}
+
+function motifBuffer(context: AudioContext, motif: Motif): AudioBuffer {
+  let buffer = buffers.get(motif);
   if (!buffer) {
-    buffer = renderChiptune(context, sound);
-    buffers.set(sound, buffer);
+    buffer = renderMotif(context, motif);
+    buffers.set(motif, buffer);
   }
   return buffer;
 }
@@ -168,12 +204,12 @@ export async function playNotificationSound(sound: NotificationSound, shouldPlay
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
   if (!shouldPlay()) return;
-  // Coalesce same-sound bursts to avoid clipping; input and completion alerts keep separate slots.
-  if (context.currentTime < (playingUntil.get(sound) ?? 0)) return;
-  const decoded = notificationBuffer(context, sound);
+  // Input and completion alerts keep separate quiet windows, so a question is never swallowed by a finish.
+  if (context.currentTime < (quietUntil.get(sound) ?? 0)) return;
+  const decoded = motifBuffer(context, nextMotif(sound));
   const source = context.createBufferSource();
   source.buffer = decoded;
   source.connect(context.destination);
   source.start();
-  playingUntil.set(sound, context.currentTime + decoded.duration);
+  quietUntil.set(sound, context.currentTime + Math.max(decoded.duration, QUIET_SECONDS[sound]));
 }
