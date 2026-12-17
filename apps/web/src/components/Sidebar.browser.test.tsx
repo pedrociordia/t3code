@@ -1655,7 +1655,7 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
 
   await click(8);
   await vi.waitFor(() => expect(row(17)).toBeTruthy());
-  expect(localStorage.getItem(panelKey)).toBe("true");
+  expect(localStorage.getItem(panelKey)).toBe("false");
   onlyTeam(8, members);
   expect(row(9).closest("[data-office-director]")).toBeNull();
   expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
@@ -1697,13 +1697,14 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     await act(() => vi.advanceTimersByTime(6_000));
   }
   expect(row(2).getAttribute("aria-label")).toContain("Raichu 1 [Acme]");
-  expect(row(2).querySelector("strong")?.textContent).toBe("[Acme]");
+  expect(row(2).querySelector("strong")?.textContent).toBe("Acme");
   expect(row(3).getAttribute("aria-label")).not.toContain("Developer");
   const longProject = row(7).querySelector("strong")!;
   expect(row(7).getAttribute("aria-label")).toContain(
     "Raichu 3 [Architecture and international design studio]",
   );
-  await vi.waitFor(() => expect(longProject.dataset.compact).toMatch(/\S…\]$/u));
+  expect(getComputedStyle(longProject).textOverflow).toBe("ellipsis");
+  expect(longProject.scrollWidth).toBeGreaterThan(longProject.clientWidth);
   row(7).focus();
   await userEvent.keyboard("{ArrowUp}{ArrowDown}");
   expect(document.activeElement).toBe(row(7));

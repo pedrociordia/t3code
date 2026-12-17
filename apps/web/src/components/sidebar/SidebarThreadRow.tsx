@@ -7,17 +7,20 @@ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
-import { projectIconTintClassName } from "../../projectIconColors";
+import { projectIconColorClassName, projectIconTintClassName } from "../../projectIconColors";
 import {
   officeDepartmentOfThread,
   officeIdentityOfThread,
   useOfficeDepartments,
 } from "../../lib/office";
 import { officeAtRest } from "../office/officePage.logic";
-import { observeResize } from "../../lib/observeResize";
-import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { OFFICE_LEAD_NAME } from "@t3tools/shared/officeIdentity";
-import { officeWorkerLabel, type OfficeRoomEdge, type OfficeTeamStanding } from "./officeRooms";
+import {
+  officeCustomerColor,
+  officeWorkerLabel,
+  type OfficeRoomEdge,
+  type OfficeTeamStanding,
+} from "./officeRooms";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -568,34 +571,19 @@ export function SortableThreadRow(
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
 export type SidebarSweepAction = "unsettle" | "unsnooze";
-let projectMeasure: CanvasRenderingContext2D | null = null;
 
-// A browser ellipsis inside a separate closing bracket leaves a variable gap.
-// Measure only the project slot, with the same shared observer as the sidebar.
-function fitOfficeProject(node: HTMLElement | null) {
-  if (!node) return;
-  const full = node.textContent;
-  return observeResize(node, ([entry]) => {
-    const width = entry?.contentRect.width;
-    if (!width || !full) return;
-    const context = (projectMeasure ??= document.createElement("canvas").getContext("2d"));
-    if (!context) return;
-    context.font = getComputedStyle(node).font;
-    if (context.measureText(full).width <= width) {
-      node.removeAttribute("data-compact");
-      return;
-    }
-    const letters = Array.from(full.slice(1, -1));
-    let low = 0;
-    let high = letters.length;
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2);
-      if (context.measureText(`[${letters.slice(0, mid).join("")}…]`).width <= width) low = mid;
-      else high = mid - 1;
-    }
-    const end = graphemeCutIndex(letters, low);
-    const prefix = trimCutPrefix(letters.slice(0, end).join(""), letters[end] ?? "");
-    node.dataset.compact = `[${prefix}…]`;
+/** Customer names, each in its office color. */
+function OfficeCustomerNames(props: { names: string }) {
+  return props.names.split(", ").map((name, index) => {
+    const color = officeCustomerColor(name);
+    return (
+      <Fragment key={name}>
+        {index > 0 ? ", " : null}
+        <span className={cn(color && `font-medium ${projectIconColorClassName(color)}`)}>
+          {name}
+        </span>
+      </Fragment>
+    );
   });
 }
 
@@ -1394,16 +1382,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       onThreadActivate={onThreadActivate}
     />
   );
-  const nestToggle =
-    props.nestedCount && props.onToggleNest ? (
-      <SidebarNestToggle
-        threadKey={threadKey}
-        count={props.nestedCount}
-        collapsed={props.nestCollapsed === true}
-        standing={props.teamStanding}
-        onToggle={props.onToggleNest}
+  // Directors and the lead fold from the row itself, so they keep only the dot of a folded team.
+  const foldsFromRow = office?.kind === "director" || office?.kind === "trainer";
+  const foldedStanding =
+    foldsFromRow && props.nestCollapsed && props.teamStanding ? (
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          props.teamStanding === "working" ? "bg-info" : "bg-warning",
+        )}
       />
     ) : null;
+  const nestToggle = foldsFromRow ? (
+    foldedStanding
+  ) : props.nestedCount && props.onToggleNest ? (
+    <SidebarNestToggle
+      threadKey={threadKey}
+      count={props.nestedCount}
+      collapsed={props.nestCollapsed === true}
+      standing={props.teamStanding}
+      onToggle={props.onToggleNest}
+    />
+  ) : null;
   // Static padding, so nesting repaints nothing. Past four levels rows stop stepping in, so a
   // deep tree keeps room for its titles.
   const nestStyle = props.nestDepth
@@ -2114,7 +2115,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <span
         className={cn(
           "ms-auto inline-flex shrink-0 items-center gap-1.5 empty:hidden",
-          nestToggle && "-me-1.5",
+          nestToggle && !foldsFromRow && "-me-1.5",
         )}
       >
         {renderLine(
@@ -2132,8 +2133,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         : office.kind === "director"
           ? office.department
           : null;
-    const subtitle = [role, customers].filter(Boolean).join(" · ");
+    const subtitle = office.kind === "director" ? null : role;
     const isAgent = office.kind === "agent";
+    const workerColor = worker?.project ? officeCustomerColor(worker.project) : null;
     const name = worker?.name ?? office.name;
     const doingClassName =
       shouldRecede && !isAgent
@@ -2149,6 +2151,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           "list-none [content-visibility:auto]",
           "data-thread-move-over:*:ring-2 data-thread-move-over:*:ring-inset data-thread-move-over:*:ring-primary",
           !isAgent && "py-0.5",
+          isAgent && props.roomDirectorKey && "office-row-unfold",
           sortable?.isDragging && "relative z-20",
           roomClassName,
           props.dragInGroup && "ps-5",
@@ -2173,7 +2176,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               aria-current={accessibility.current}
               data-testid="sidebar-row-office"
               aria-expanded={
-                office.kind === "director" && nestToggle ? !props.nestCollapsed : undefined
+                office.kind === "director" && props.nestedCount ? !props.nestCollapsed : undefined
               }
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
@@ -2219,27 +2222,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   title
                 ) : worker ? (
                   <span className="office-worker-title flex min-w-0 flex-1 items-baseline gap-1 text-sm leading-4.5 font-normal text-sidebar-foreground">
-                    <span>{name}</span>
+                    {/* The portrait already says who works; the title says for whom. */}
                     {worker.project ? (
                       <strong
-                        key={worker.project}
-                        ref={fitOfficeProject}
-                        className="min-w-0 flex-1 font-bold"
+                        className={cn(
+                          "min-w-0 flex-1 font-bold",
+                          workerColor && projectIconColorClassName(workerColor),
+                        )}
                       >
-                        <bdi>[{worker.project}]</bdi>
+                        <bdi>{worker.project}</bdi>
                       </strong>
-                    ) : null}
+                    ) : (
+                      <span>{name}</span>
+                    )}
                   </span>
                 ) : (
                   <span
                     className={cn(
-                      "min-w-0 truncate text-sm",
+                      "flex min-w-0 items-baseline gap-1.5 text-sm",
                       shouldRecede
                         ? "font-normal text-secondary-label group-hover/sidebar-row:text-sidebar-foreground"
                         : "font-semibold text-sidebar-foreground",
                     )}
                   >
-                    {name}
+                    <span className="min-w-0 shrink-[100] truncate">{name}</span>
+                    {/* The portrait already says who; the department is what a glance looks for. */}
+                    {office.kind === "director" ? (
+                      <strong className="min-w-0 truncate text-xs font-bold uppercase">
+                        {office.department}
+                      </strong>
+                    ) : null}
                   </span>
                 )}
                 {draftIndicator}
@@ -2249,8 +2261,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </div>
               {isAgent ? null : (
                 <div className="flex h-5 min-w-0 items-center gap-1.5 text-xs text-secondary-label">
-                  <span className="min-w-0 truncate" dir={textDirection(subtitle)}>
-                    {subtitle}
+                  <span
+                    className="min-w-0 truncate"
+                    dir={textDirection(subtitle ?? customers ?? "")}
+                  >
+                    {subtitle ?? (customers ? <OfficeCustomerNames names={customers} /> : null)}
                   </span>
                   {badges}
                 </div>

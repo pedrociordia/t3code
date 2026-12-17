@@ -31,6 +31,20 @@ export function officeWorkerLabel(worker: Extract<OfficeIdentity, { kind: "agent
   };
 }
 
+// Pedro reads a customer by its color before its name. Matched on the first word, case aside.
+const OFFICE_CUSTOMER_COLORS: ReadonlyArray<readonly [string, ProjectIconColor]> = [
+  ["polargate", "blue"],
+  ["verisure", "red"],
+  ["ione", "orange"],
+  ["estevano", "emerald"],
+];
+
+/** The color a customer's name takes in the office, or null for the plain label color. */
+export function officeCustomerColor(customer: string): ProjectIconColor | null {
+  const word = customer.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  return OFFICE_CUSTOMER_COLORS.find(([prefix]) => word.startsWith(prefix))?.[1] ?? null;
+}
+
 export type OfficeRoomEdge = "only" | "first" | "middle" | "last";
 export interface OfficeRoomRow {
   readonly tint: ProjectIconColor;
