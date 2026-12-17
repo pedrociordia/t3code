@@ -511,22 +511,26 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
+      // A model the project names wins over the caller's, so new seats can move to
+      // another provider while running threads keep theirs.
+      const modelDefaults =
+        projectDefaults ?? (projectSettings?.defaultModelSelection ? projectSettings : undefined);
       const modelSelection =
         launchedModel ??
         validatedModelSelection ??
-        caller?.modelSelection ??
-        (projectDefaults
+        (modelDefaults
           ? resolveNewThreadModelSelection({
-              defaultSelection: projectDefaults.defaultModelSelection,
-              fallbackSelection: projectDefaults.fallbackModelSelection,
+              defaultSelection: modelDefaults.defaultModelSelection,
+              fallbackSelection: modelDefaults.fallbackModelSelection,
               providers: yield* ProviderRegistry.ProviderRegistry.pipe(
                 Effect.flatMap((registry) => registry.getProviders),
               ),
-              settings: projectDefaults,
+              settings: modelDefaults,
               projectId,
               now: DateTime.toEpochMillis(yield* DateTime.now),
             }).selection
           : null) ??
+        caller?.modelSelection ??
         undefined;
       if (modelSelection === undefined)
         return yield* new OrchestratorMcpFailure({
