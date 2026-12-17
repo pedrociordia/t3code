@@ -1,3 +1,4 @@
+import * as OfficeRunReview from "./OfficeRunReview.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -158,7 +159,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
+const layerProviderAuthServiceProvided = ProviderAuthService.layerWithAccountChoice.pipe(
   Layer.provide(layerProviderSessionManagerProvided),
 );
 
@@ -399,6 +400,15 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
  * Production provides them with `layerLeaves`; tests provide their own, so both run this graph.
  */
 export const layerCore = Layer.mergeAll(
+  OfficeRunReview.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerOrchestratorProvided,
+        layerThreadManagementProvided,
+        layerCommandReceiptStoreProvided,
+      ),
+    ),
+  ),
   BackgroundCompactionService.layer,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
@@ -443,7 +453,13 @@ export const layerProduction = Layer.mergeAll(
   layerFeedbackStoreProvided,
   GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
   UsageLimitRecoveryWorker.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
+    Layer.provide(
+      Layer.mergeAll(
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+        AccountRotation.layer,
+      ),
+    ),
   ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,

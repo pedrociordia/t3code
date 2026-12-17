@@ -67,6 +67,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { codexSkillToken, SKILL_ORIGIN_SEPARATOR } from "@t3tools/shared/inlineSkills";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -605,12 +606,105 @@ function codexItemStatus(status: "inProgress" | "completed" | "failed" | "declin
   }
 }
 
-/**
- * The composers let a skill be typed with any currency sigil (`€review`), but
- * Codex only parses `$name` as a skill mention.
- */
-function codexSkillMentionText(text: string): string {
-  return text.replace(SKILL_MENTION_PATTERN, "$1$$$2");
+// A saved chip is a selector, never a path authority. Only the current app-server
+// can name a skill for this workspace. The same check applies to starts and steers.
+export const resolveCodexSkillMentions = Effect.fn("CodexAdapter.resolveCodexSkillMentions")(
+  function* <E>(
+    message: ProviderAdapter.ProviderAdapterTurnMessage,
+    cwd: string | null,
+    inlineContextLength: number,
+    read: (cwd: string) => Effect.Effect<
+      {
+        response: CodexSchema.V2SkillsListResponse;
+        disabled: readonly string[];
+      },
+      E
+    >,
+  ) {
+    const selections = new Map<
+      string,
+      Extract<CodexSchema.V2TurnStartParams__UserInput, { type: "skill" }>
+    >();
+    const prefix = message.text.slice(0, inlineContextLength);
+    const body = message.text.slice(inlineContextLength);
+    const direct = message.skillSourceText ?? body;
+    const mentions = new Set(Array.from(direct.matchAll(SKILL_MENTION_PATTERN), (m) => m[2] ?? ""));
+    const isSelector = /\p{Sc}[a-zA-Z0-9:_-]+:origin-/iu;
+    const qualified = isSelector.test(direct);
+    if (!mentions.size && !qualified) return { text: message.text, skills: [] };
+    const manual =
+      message.createdBy === "user" &&
+      (message.creationSource === "web" || message.creationSource === "mobile") &&
+      !message.senderThreadId &&
+      !message.scheduledTaskId;
+    if (!manual) {
+      if (qualified) return yield* toProtocolError("Select the skill directly in its workspace.");
+      return { text: message.text, skills: [] };
+    }
+    if (!cwd?.trim()) return yield* toProtocolError("Choose a workspace before selecting a skill.");
+    const { response, disabled } = yield* read(cwd);
+    const entries = response.data.filter((entry) => entry.cwd === cwd);
+    const entry = entries[0];
+    if (entries.length !== 1 || !entry || entry.errors.length > 0) {
+      return yield* toProtocolError(
+        "Cannot verify skills for this workspace. Refresh and try again.",
+      );
+    }
+    const normalize = (name: string) => name.trim().toLowerCase().normalize("NFC");
+    const blocked = new Set(disabled.map(normalize));
+    const byName = new Map<string, CodexSchema.V2SkillsListResponse__SkillMetadata[]>();
+    for (const skill of entry.skills) {
+      const key = normalize(skill.name);
+      const group = byName.get(key) ?? [];
+      group.push(skill);
+      byName.set(key, group);
+    }
+    const replacements = new Map<string, string>();
+    for (const token of mentions) {
+      const split = token.lastIndexOf(SKILL_ORIGIN_SEPARATOR);
+      const name = split < 0 ? token : token.slice(0, split);
+      const key = normalize(name);
+      const matches = byName.get(key) ?? [];
+      if (split >= 0 && byName.has(normalize(token)))
+        return yield* toProtocolError("Conflicting skill selector.");
+      if (split < 0 && matches.length === 0) continue; // e.g. $HOME
+      const candidates =
+        split < 0 ? matches : matches.filter((skill) => codexSkillToken(skill) === token);
+      const skill = candidates[0];
+      if (
+        !skill ||
+        blocked.has(key) ||
+        candidates.some(
+          (other) => !other.enabled || other.path !== skill.path || other.name !== skill.name,
+        )
+      ) {
+        return yield* toProtocolError(
+          "Skill unavailable or ambiguous. Choose its origin from the skill menu.",
+        );
+      }
+      selections.set(skill.path, { type: "skill", name: skill.name, path: skill.path });
+      // Do not hand a bare, ambiguous $name back to the native text parser.
+      replacements.set(token, skill.name);
+    }
+    const replace = (value: string) =>
+      value.replace(SKILL_MENTION_PATTERN, (raw: string, leading: string, name: string) =>
+        mentions.has(name) ? leading + (replacements.get(name) ?? "$" + name) : raw,
+      );
+    if (qualified && isSelector.test(replace(direct)))
+      return yield* toProtocolError("Invalid skill origin. Choose the skill again.");
+    const text = replace(body);
+    return { text: prefix + text, skills: [...selections.values()] };
+  },
+);
+
+export function codexTextInput(
+  text: string,
+  skills: ReadonlyArray<Extract<CodexSchema.V2TurnStartParams__UserInput, { type: "skill" }>>,
+): CodexSchema.V2TurnStartParams__UserInput[] {
+  if (!text) return [...skills];
+  return skills.length
+    ? [{ type: "text", text, text_elements: [] }, ...skills]
+    : [{ type: "text", text }];
 }
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
@@ -963,10 +1057,22 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
     runtimePolicy.approvalPolicy === undefined
       ? runtimeModeDefaults.approvalPolicy
       : yield* decodeTurnApprovalPolicy(runtimePolicy.approvalPolicy);
+  // Codex has no list of tools to withhold, so its sandbox keeps whoever coordinates the office
+  // from doing the work. MCP tools run outside it, and delegating needs only those.
+  const coordinates =
+    runtimePolicy.office?.role === "lead" || runtimePolicy.office?.role === "director";
+  const requestedSandbox =
+    runtimePolicy.sandboxPolicy !== undefined
+      ? yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy)
+      : coordinates
+        ? ({ type: "readOnly", networkAccess: true } as const)
+        : runtimeModeDefaults.sandboxPolicy;
+  // An explicit workspace or full-access override must not bypass the director's seat.
+  // Keep a stricter read-only policy intact, including its network restrictions.
   const baseSandboxPolicy =
-    runtimePolicy.sandboxPolicy === undefined
-      ? runtimeModeDefaults.sandboxPolicy
-      : yield* decodeTurnSandboxPolicy(runtimePolicy.sandboxPolicy);
+    runtimePolicy.office?.role === "director" && requestedSandbox?.type !== "readOnly"
+      ? ({ type: "readOnly" } as const)
+      : requestedSandbox;
   const extraRoots = runtimePolicy.workspace?.extraRoots ?? [];
   const sandboxPolicy =
     baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
@@ -4667,10 +4773,30 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const toCodexInput = Effect.fn("CodexAdapter.toCodexInput")(function* (
           message: ProviderAdapter.ProviderAdapterTurnMessage,
           model: string,
+          turn: ProviderAdapter.ProviderAdapterTurnInput,
+          options?: {
+            readonly steer?: boolean;
+            readonly restartGoal?: OrchestrationV2ProviderGoal;
+          },
         ) {
-          const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
+          const selection = yield* resolveCodexSkillMentions(
+            message,
+            turn.runtimePolicy.cwd,
+            options?.steer ? 0 : (turn.inlineContextLength ?? 0),
+            (cwd) =>
+              Effect.gen(function* () {
+                const session = yield* mcpSessions.read(turn.threadId);
+                const response = yield* client
+                  .request("skills/list", { cwds: [cwd], forceReload: true })
+                  .pipe(withAppServerDeadline("skills/list"));
+                return { response, disabled: session?.tools?.disabledSkills ?? [] };
+              }),
+          );
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: codexSkillMentionText(message.text),
+            text: options?.restartGoal
+              ? withRestartGoalContext({ ...message, text: selection.text }, options.restartGoal)
+                  .text
+              : selection.text,
             attachments: message.attachments,
             resolveExtractedTextPath: (path) =>
               DocumentText.resolveExtractedTextPath(path).pipe(
@@ -4679,12 +4805,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             resolveAttachmentPath: (attachment) =>
               resolveAttachmentPath({ attachmentsDir: serverConfig.attachmentsDir, attachment }),
           });
-          if (text.length > 0) {
-            inputItems.push({
-              type: "text",
-              text,
-            });
-          }
+          const inputItems = codexTextInput(text, selection.skills);
           let sendAudio: boolean | undefined;
           let audioBytes = 0;
           for (const attachment of message.attachments) {
@@ -9082,8 +9203,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 activeGoal === undefined
                   ? codexInput
                   : yield* toCodexInput(
-                      withRestartGoalContext(turnInput.message, activeGoal),
+                      turnInput.message,
                       turnInput.modelSelection.model,
+                      turnInput,
+                      { restartGoal: activeGoal },
                     );
             }
             pendingTurn.hasPrompt = input.length > 0;
@@ -9382,6 +9505,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       text: `This thread's goal is already set. Do not call create_goal. Start working on it now: ${command.objective}`,
                     },
                     turnInput.modelSelection.model,
+                    turnInput,
                   )
                 : Effect.succeed([]),
             );
@@ -9718,8 +9842,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),
                 }),
-                ...(threadInput.restartContinuationRunId === undefined ||
-                threadInput.runtimePolicy === undefined
+                ...(threadInput.runtimePolicy === undefined ||
+                (threadInput.restartContinuationRunId === undefined &&
+                  threadInput.runtimePolicy.office?.role !== "director")
                   ? {}
                   : yield* codexLoadPermissions(threadInput.runtimePolicy)),
               });
@@ -9904,7 +10029,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 return yield* activateGoal(
                   turnInput,
                   nativeThreadId,
-                  toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                  toCodexInput(turnInput.message, turnInput.modelSelection.model, turnInput),
                 );
               }
               // Not in startNativeTurn: a retry would replay its captured, possibly stale title.
@@ -9914,7 +10039,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* startNativeTurn(
                 turnInput,
                 !continuation
-                  ? yield* toCodexInput(turnInput.message, turnInput.modelSelection.model)
+                  ? yield* toCodexInput(
+                      turnInput.message,
+                      turnInput.modelSelection.model,
+                      turnInput,
+                    )
                   : [],
                 continuesRestartGoal,
               );
@@ -9967,6 +10096,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 turnInput.message,
                 reroutedTurnModels.get(activeTurn.nativeTurnId) ??
                   activeTurn.input.modelSelection.model,
+                activeTurn.input,
+                { steer: true },
               );
               // turn/steer takes no additionalContext, so notes the thread has not been sent go
               // as quoted user input, the way restoreAdditionalContext resends them.

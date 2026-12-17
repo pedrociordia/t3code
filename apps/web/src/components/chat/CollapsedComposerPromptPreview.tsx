@@ -1,7 +1,7 @@
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { formatProviderSkillDisplayName, matchesInlineSkill } from "@t3tools/shared/inlineSkills";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { msg, useMessages } from "gt-react";
 import { fileDisplayName } from "@t3tools/shared/path";
@@ -125,7 +125,8 @@ function renderSegments(
       }
       case "skill": {
         const skill = props.skills.find(
-          (candidate) => candidate.name === segment.name && isProviderSkillUserInvocable(candidate),
+          (candidate) =>
+            matchesInlineSkill(candidate, segment.name) && isProviderSkillUserInvocable(candidate),
         );
         return skill ? (
           <ContextChip key={key} kind="skill">

@@ -1,10 +1,35 @@
 import type { ProjectIconColor } from "@t3tools/contracts";
 import { nestedParentKey } from "@t3tools/client-runtime/state/thread-nesting";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  isOfficeAuxiliary,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { OfficeIdentity } from "@t3tools/shared/officeIdentity";
 
+import { officeStanding } from "../office/officePage.logic";
 import { officeTint } from "./OfficeAvatar";
+
+/** Only a project named in the worker title belongs here. The workspace may span many projects. */
+export function officeWorkerLabel(worker: Extract<OfficeIdentity, { kind: "agent" }>) {
+  const name = worker.number === null ? worker.name : `${worker.name} ${worker.number}`;
+  let task = worker.task.trim();
+  const customer = worker.customer?.trim();
+  if (customer) {
+    const suffix = `[${customer}]`;
+    while (task.endsWith(suffix)) task = task.slice(0, -suffix.length).trimEnd();
+    for (const prefix of [`${customer} · `, `${suffix} `]) {
+      if (task.startsWith(prefix)) task = task.slice(prefix.length).trimStart();
+    }
+  }
+  const project = customer && customer.toLowerCase() !== "developer" ? customer : null;
+  return {
+    name,
+    project,
+    task,
+    title: [project ? `${name} [${project}]` : name, task].filter(Boolean).join(" - "),
+  };
+}
 
 export type OfficeRoomEdge = "only" | "first" | "middle" | "last";
 export interface OfficeRoomRow {
@@ -12,8 +37,8 @@ export interface OfficeRoomRow {
   readonly edge: OfficeRoomEdge;
   /** Levels below the director, whose row starts the room. */
   readonly depth: number;
-  /** A director's row starts the room, so its members need not name the department. */
-  readonly led: boolean;
+  /** The director whose row starts the room. Then its members need not name the department. */
+  readonly directorKey: string | null;
 }
 
 /**
@@ -67,7 +92,8 @@ export function officeRoomRows(
         const first = index === 0;
         const last = index === members.length - 1;
         const edge = first ? (last ? "only" : "first") : last ? "last" : "middle";
-        return [key, { tint, edge, depth: rowDepth - depth, led }] as const;
+        const directorKey = led ? members[0]!.key : null;
+        return [key, { tint, edge, depth: rowDepth - depth, directorKey }] as const;
       }),
     ),
   );
@@ -114,6 +140,93 @@ export function officeAgentKeys<
     if (above !== null && leadKeys.has(above)) agentKeys.add(key);
   }
   return agentKeys;
+}
+
+export type OfficeTeamStanding = "working" | "stopped";
+
+/** What goes on under each director with someone busy: a closed department still shows it. */
+export function officeTeamStandings(
+  threads: readonly EnvironmentThreadShell[],
+  directorKeys: ReadonlySet<string>,
+): ReadonlyMap<string, OfficeTeamStanding> {
+  const standings = new Map<string, OfficeTeamStanding>();
+  if (directorKeys.size === 0) return standings;
+  // Attribute activity through the execution chain. An inherited visual nest
+  // is never a fallback for a missing launcher, even after a reconnect.
+  const keyOf = (thread: EnvironmentThreadShell) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const parentKeys = new Map<string, string | null>();
+  for (const thread of threads) {
+    if (thread.archivedAt !== null) continue;
+    const parent = thread.lineage?.parentThreadId;
+    parentKeys.set(
+      keyOf(thread),
+      thread.source && isOfficeAuxiliary(thread.source)
+        ? parent == null
+          ? null
+          : scopedThreadKey(scopeThreadRef(thread.environmentId, parent))
+        : nestedParentKey(thread),
+    );
+  }
+  for (const thread of threads) {
+    let above = parentKeys.get(keyOf(thread)) ?? null;
+    if (above === null) continue;
+    const { working, stopped } = officeStanding(thread);
+    if (!working && !stopped) continue;
+    const seen = new Set<string>();
+    while (above !== null && !seen.has(above) && !directorKeys.has(above)) {
+      seen.add(above);
+      above = parentKeys.get(above) ?? null;
+    }
+    if (above === null || !directorKeys.has(above)) continue;
+    if (stopped) standings.set(above, "stopped");
+    else if (!standings.has(above)) standings.set(above, "working");
+  }
+  return standings;
+}
+
+const seatedClones = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
+
+/** Display the seat hierarchy even when a legacy link points to a different
+ * department or an ordinary chat. Never rewrite storage or choose among duplicate seats. */
+export function seatOfficeThreads(
+  threads: readonly EnvironmentThreadShell[],
+  seatOf: (thread: EnvironmentThreadShell) => {
+    readonly kind: OfficeIdentity["kind"] | undefined;
+    readonly departmentId: string | null;
+  },
+): readonly EnvironmentThreadShell[] {
+  const present = threads
+    .filter((t) => t.archivedAt === null)
+    .map((thread) => ({ thread, ...seatOf(thread) }));
+  const desks = new Map<string, EnvironmentThreadShell["id"] | null>();
+  const desk = (thread: EnvironmentThreadShell, departmentId: string | null) =>
+    JSON.stringify([thread.environmentId, departmentId]);
+  for (const { thread, kind, departmentId } of present) {
+    if (kind !== "trainer" && (kind !== "director" || departmentId === null)) continue;
+    const key = desk(thread, kind === "trainer" ? null : departmentId);
+    desks.set(key, desks.has(key) ? null : thread.id);
+  }
+  const moved = new Map<EnvironmentThreadShell, EnvironmentThreadShell>();
+  for (const { thread, kind, departmentId } of present) {
+    if (kind === undefined) continue;
+    const parent =
+      kind === "agent"
+        ? departmentId === null
+          ? null
+          : (desks.get(desk(thread, departmentId)) ?? null)
+        : kind === "director"
+          ? (desks.get(desk(thread, null)) ?? null)
+          : null;
+    if ((thread.nestedUnderThreadId ?? null) === parent && thread.group == null) continue;
+    let clone = seatedClones.get(thread);
+    if (!clone || clone.nestedUnderThreadId !== parent) {
+      clone = { ...thread, nestedUnderThreadId: parent, group: null };
+      seatedClones.set(thread, clone);
+    }
+    moved.set(thread, clone);
+  }
+  return moved.size === 0 ? threads : threads.map((thread) => moved.get(thread) ?? thread);
 }
 
 /** Takes the leads and every thread under them out of a list, at any depth. */

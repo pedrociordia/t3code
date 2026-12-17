@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_OFFICE_DEPARTMENTS,
   EventId,
   type ManagedPolicySummary,
   type ModelSelection,
@@ -10,6 +11,7 @@ import {
   ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
+  ServerSettingsError,
   ThreadId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -155,11 +157,12 @@ const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   options?: {
     readonly workspaceFolders?: Layer.Layer<WorkspaceFolders.WorkspaceFolders>;
+    readonly settings?: ReturnType<typeof ServerSettings.layerTest>;
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
   },
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest({}, policy)),
+    Layer.provide(options?.settings ?? ServerSettings.layerTest({}, policy)),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -174,6 +177,58 @@ const layerWithPolicy = (
   );
 
 const layerTest = layerWithPolicy();
+
+const unavailableSettings = Layer.effect(
+  ServerSettings.ServerSettingsService,
+  Effect.map(ServerSettings.ServerSettingsService, (settings) => ({
+    ...settings,
+    getSettings: Effect.fail(
+      new ServerSettingsError({ settingsPath: "<memory>", operation: "read-file" }),
+    ),
+  })),
+).pipe(Layer.provide(ServerSettings.layerTest()));
+
+for (const available of [true, false]) {
+  const layer = available
+    ? layerTest
+    : layerWithPolicy(undefined, { settings: unavailableSettings });
+  it.layer(layer)(`Office seats with settings ${available ? "available" : "unavailable"}`, (it) => {
+    it.effect("keeps explicit seats, opt-outs and legacy identities distinct", () =>
+      Effect.gen(function* () {
+        const policy = yield* RuntimePolicy.RuntimePolicyV2;
+        const base = makeThread({ now: yield* DateTime.now, worktreePath: null });
+        const resolve = (identity: Pick<OrchestrationV2AppThread, "title" | "office">) =>
+          policy.resolve({ thread: { ...base, ...identity }, modelSelection });
+        for (const { id, directorSpecies, workerSpecies, name } of DEFAULT_OFFICE_DEPARTMENTS) {
+          const title = `${directorSpecies} - ${name}`;
+          const director = yield* resolve({
+            title: "Renamed",
+            office: { role: "director", departmentId: id },
+          });
+          assert.equal(director.office?.role, "director");
+          assert.include(director.office!.instructions, "the specialist executes");
+          const worker = yield* resolve({ title, office: { role: "worker", departmentId: id } });
+          assert.equal(worker.office?.role, "worker");
+          assert.notInclude(worker.office!.instructions, "never do the work yourself");
+          assert.isUndefined((yield* resolve({ title, office: null })).office);
+          assert.equal((yield* resolve({ title })).office?.role, "director");
+          const legacy = yield* resolve({ title: `${workerSpecies} 2 - Review [Example]` });
+          assert.equal(legacy.office?.role, "worker");
+        }
+        assert.isUndefined((yield* resolve({ title: "Unassigned" })).office);
+        const lead = yield* resolve({ title: "Renamed", office: { role: "lead" } });
+        assert.equal(lead.office?.role, "lead");
+        const unknown = yield* resolve({
+          title: "Renamed",
+          office: { role: "director", departmentId: "unknown", skills: ["local-guide"] },
+        });
+        assert.equal(unknown.office?.role, "director");
+        assert.include(unknown.office!.instructions, "local-guide");
+        assert.notInclude(unknown.office!.instructions, "What assigned covers");
+      }),
+    );
+  });
+}
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderDb = seededProjectStoreLayer([{ name: "api", path: "/tracked/api" }]);

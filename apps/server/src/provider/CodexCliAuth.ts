@@ -1,3 +1,4 @@
+import { accountChooser, SEPARATE_CODEX_METHOD } from "@t3tools/shared/codexAuthHandoff";
 import {
   ProviderSetupError,
   type ProviderAuthMethod,
@@ -7,6 +8,7 @@ import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlo
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as CodexClient from "effect-codex-app-server/client";
@@ -29,6 +31,12 @@ const DEVICE_CODE_DISABLED =
 const DEVICE_CODE_DISABLED_DETAIL =
   "ChatGPT refused device code sign-in. Turn on device code sign-in for Codex in ChatGPT security settings, or use an API key.";
 
+export interface IsolatedSignIn {
+  readonly primaryEmail: string;
+  readonly homePath: string;
+  readonly commit: Effect.Effect<void, ProviderSetupError>;
+}
+
 type LoginCompleted = CodexSchema.V2AccountLoginCompletedNotification;
 
 /**
@@ -37,6 +45,7 @@ type LoginCompleted = CodexSchema.V2AccountLoginCompletedNotification;
  */
 export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options: {
   readonly instanceId: ProviderInstanceId;
+  readonly separate?: Effect.Effect<IsolatedSignIn, ProviderSetupError, Scope.Scope>;
   /** Instances that share this key share one Codex home, so one sign-in affects all of them. */
   readonly credentialKey: string;
   readonly launch: {
@@ -57,8 +66,12 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const openClient = (operation: string) =>
-    withCodexAppServerClient({ ...options.launch, cwd: process.cwd() }).pipe(
+  const openClient = (operation: string, isolated?: IsolatedSignIn) =>
+    withCodexAppServerClient({
+      ...options.launch,
+      cwd: isolated?.homePath ?? process.cwd(),
+      ...(isolated ? { homePath: isolated.homePath, isolatedSignIn: true } : {}),
+    }).pipe(
       Effect.map(({ client }) => client),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.mapError((cause) =>
@@ -83,6 +96,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   const confirm = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
+    isolated?: IsolatedSignIn,
   ) {
     yield* context.verifying;
     const read = yield* client
@@ -94,12 +108,26 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       );
     if (!read.account)
       return yield* failure("verify", "Codex did not report a signed-in account. Start again.");
+    if (isolated) {
+      if (
+        read.account.type !== "chatgpt" ||
+        !read.account.email?.trim() ||
+        !isolated.primaryEmail.trim() ||
+        read.account.email.trim().toLowerCase() === isolated.primaryEmail.trim().toLowerCase()
+      )
+        return yield* failure(
+          "verify",
+          "Choose a different ChatGPT account. No account was changed.",
+        );
+      yield* isolated.commit;
+    }
     yield* options.onChanged;
   });
 
   const signInWithChatGpt = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
+    isolated?: IsolatedSignIn,
   ) {
     // Register before starting: Codex may report completion before the start response is read.
     const completions = yield* Queue.unbounded<LoginCompleted>();
@@ -110,7 +138,11 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     const started = yield* client
       .request(
         "account/login/start",
-        context.callbackMode === "server" ? { type: "chatgpt" } : { type: "chatgptDeviceCode" },
+        isolated
+          ? { type: "chatgpt", codexStreamlinedLogin: false }
+          : context.callbackMode === "server"
+            ? { type: "chatgpt" }
+            : { type: "chatgptDeviceCode" },
       )
       .pipe(
         Effect.mapError((cause) =>
@@ -129,14 +161,21 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
         : Effect.void,
     );
 
-    const url = started.type === "chatgpt" ? started.authUrl : started.verificationUrl;
-    if (!SIGN_IN_URL.test(url))
+    const url =
+      started.type === "chatgpt"
+        ? isolated
+          ? accountChooser(started.authUrl)
+          : started.authUrl
+        : isolated
+          ? undefined
+          : started.verificationUrl;
+    if (!url || !SIGN_IN_URL.test(url))
       return yield* failure("start", "Codex returned an invalid sign-in link.");
     if (started.type === "chatgpt") {
       // The callback is a localhost port on this machine, which the client shares in server mode.
       yield* context.setInteraction({
         type: "browser",
-        id: "browser",
+        id: isolated ? SEPARATE_CODEX_METHOD : "browser",
         url,
         requiresConsent: false,
         acceptsCallback: false,
@@ -157,7 +196,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     const completed = yield* Effect.raceFirst(awaitCompletion, stopped(client));
     pending = false;
     if (!completed.success) return yield* loginFailure(completed.error, completed.error);
-    yield* confirm(client, context);
+    yield* confirm(client, context, isolated);
   });
 
   const signInWithApiKey = Effect.fnUntraced(function* (
@@ -191,9 +230,15 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     methodId: string,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
-    const client = yield* openClient("start");
+    if (
+      options.separate &&
+      (methodId !== SEPARATE_CODEX_METHOD || context.callbackMode !== "server" || context.returnUrl)
+    )
+      return yield* failure("start", "Use the account chooser on this computer.");
+    const isolated = options.separate ? yield* options.separate : undefined;
+    const client = yield* openClient("start", isolated);
     if (methodId === "apiKey") return yield* signInWithApiKey(client, context);
-    return yield* signInWithChatGpt(client, context);
+    return yield* signInWithChatGpt(client, context, isolated);
   });
 
   const logout = Effect.scoped(
@@ -219,9 +264,22 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   return yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
-    methods: Effect.succeed(METHODS),
-    defaultMethodId: "chatgpt",
+    methods: Effect.succeed(
+      options.separate
+        ? [
+            {
+              id: SEPARATE_CODEX_METHOD,
+              name: "Choose another account",
+              description: null,
+              type: "agent" as const,
+            },
+          ]
+        : METHODS,
+    ),
+    defaultMethodId: options.separate ? SEPARATE_CODEX_METHOD : "chatgpt",
     authenticate,
-    logout,
+    logout: options.separate
+      ? Effect.fail(failure("logout", "This sign-in is shared. Separate the account first."))
+      : logout,
   });
 });

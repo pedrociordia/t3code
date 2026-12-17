@@ -517,7 +517,11 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        // Matched by title so notices stored by earlier versions read the same.
+        label:
+          item.title === "Server restarted" || item.title === "Server shut down"
+            ? resolve(msg("The app closed here and left this turn unfinished."))
+            : item.message,
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {

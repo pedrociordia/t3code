@@ -36,6 +36,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { requiresSkillOriginChoice } from "./composerMenuHighlight";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
@@ -142,9 +143,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   }
 
   const { onHighlightedItemChange } = props;
-  const onPointerHighlight = (itemId: string) => {
-    pointerHighlightedItemIdRef.current = itemId;
-    onHighlightedItemChange(itemId);
+  const onPointerHighlight = (item: ComposerCommandItem) => {
+    // Passing over a duplicate must not choose an origin or replace a keyboard choice.
+    if (requiresSkillOriginChoice(item)) return;
+    pointerHighlightedItemIdRef.current = item.id;
+    onHighlightedItemChange(item.id);
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the highlighted menu item's DOM node into view
@@ -214,7 +217,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       onItemHighlighted={(highlightedValue, { reason }) => {
         const itemId = typeof highlightedValue === "string" ? highlightedValue : null;
         if (reason === "pointer" && itemId !== null && itemId !== props.activeItemId) {
-          onPointerHighlight(itemId);
+          const item = props.items.find((candidate) => candidate.id === itemId);
+          if (item) onPointerHighlight(item);
           return;
         }
         pointerHighlightedItemIdRef.current = null;
@@ -293,7 +297,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   isActive: boolean;
   descriptionDismissed: boolean;
   onDescriptionDismissedChange: (dismissed: boolean) => void;
-  onPointerHighlight: (itemId: string) => void;
+  onPointerHighlight: (item: ComposerCommandItem) => void;
   onSelect: (item: ComposerCommandItem) => void;
 }) {
   const m = useMessages();
@@ -326,7 +330,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       data-composer-item-id={props.item.id}
       active={props.isActive}
       onMouseMove={() => {
-        if (!props.isActive) props.onPointerHighlight(props.item.id);
+        if (!props.isActive) props.onPointerHighlight(props.item);
       }}
       onMouseEnter={() => {
         if (props.isActive) props.onDescriptionDismissedChange(false);

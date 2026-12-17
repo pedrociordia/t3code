@@ -9110,7 +9110,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             worktreePath: null,
             activeProviderThreadId: null,
             lineage:
-              threadId === directorId
+              threadId === directorId || key.startsWith("older")
                 ? { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId }
                 : {
                     parentThreadId: directorId,
@@ -9121,8 +9121,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             createdAt: now,
             updatedAt: now,
             archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
+            settledOverride: key.startsWith("older") ? "settled" : null,
+            settledAt: key.startsWith("older") ? now : null,
+            ...(key === "older-seat"
+              ? { office: { role: "worker" as const, departmentId: "seo" } }
+              : key === "older-ordinary"
+                ? { office: null }
+                : {}),
             lastVisitedAt: null,
             deletedAt: null,
           },
@@ -9200,6 +9205,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         ),
         [ThreadId.make("thread:office:agent")],
       );
+      yield* shellsFor("older-director", "Abra - SEO y GEO");
+      yield* shellsFor("older-seat", "Renamed");
+      yield* shellsFor("older-ordinary", "Kadabra 2 - Out of office");
+      const kept = (yield* store.listActiveShellIndex())
+        .filter((t) => t.isOfficeAgent)
+        .map((t) => t.id);
+      assert.include(kept, ThreadId.make("thread:office:older-director"));
+      assert.include(kept, ThreadId.make("thread:office:older-seat"));
+      assert.notInclude(kept, ThreadId.make("thread:office:older-ordinary"));
     }),
   );
 

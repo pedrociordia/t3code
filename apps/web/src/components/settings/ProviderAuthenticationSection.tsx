@@ -1,3 +1,8 @@
+import {
+  CODEX_GUEST_LINK,
+  SEPARATE_CODEX_METHOD,
+  accountChooser,
+} from "@t3tools/shared/codexAuthHandoff";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -14,7 +19,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
@@ -65,6 +70,40 @@ export function ProviderAuthenticationSection({
   const terminalSending = useRef(false);
   const auth = query.data;
   const interaction = auth?.interaction;
+  const checkingCodex = provider.driver === "codex" && auth?.methods === undefined;
+  const separate =
+    provider.driver === "codex" &&
+    (interaction?.id === SEPARATE_CODEX_METHOD ||
+      auth?.methods?.some((m) => m.id === SEPARATE_CODEX_METHOD));
+  const [clickedFlow, setClickedFlow] = useState<string | null>(null);
+  const opened = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Notify the native Chrome bridge once the CLI publishes a URL for this click.
+  useEffect(() => {
+    if (
+      !clickedFlow ||
+      opened.current === clickedFlow ||
+      auth?.flowId !== clickedFlow ||
+      readOnly ||
+      interaction?.type !== "browser" ||
+      interaction.id !== SEPARATE_CODEX_METHOD
+    )
+      return;
+    opened.current = clickedFlow;
+    const link = accountChooser(interaction.url);
+    const failed = () =>
+      setError(gt`Could not open a Chrome guest window. Cancel and try again on this Mac.`);
+    if (
+      !link ||
+      !window.desktopBridge ||
+      readProviderAuthCallbackMode(environmentId) !== "server"
+    ) {
+      failed();
+      return;
+    }
+    void window.desktopBridge.openExternal(CODEX_GUEST_LINK + link).then((ok) => {
+      if (!ok) failed();
+    }, failed);
+  }, [auth?.flowId, clickedFlow, interaction, environmentId, gt, readOnly]);
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
   const signedIn =
@@ -96,17 +135,19 @@ export function ProviderAuthenticationSection({
           : interaction?.type === "credentials"
             ? gt`Enter your credentials below.`
             : gt`Finish signing in in your browser.`
-    : signedIn
-      ? gt`Signed in.`
-      : isDiscovering
-        ? gt`Discovering sign-in methods…`
-        : needsExternalSetup
-          ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
-          : usesCredentials
-            ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
-            : gt`Sign in on ${{ environment: environmentLabel }}.`;
+    : separate
+      ? gt`Choose another account in a Chrome guest window. Your chats stay here. If rotation is enabled at 90%, both Codex accounts join it.`
+      : signedIn
+        ? gt`Signed in.`
+        : isDiscovering
+          ? gt`Discovering sign-in methods…`
+          : needsExternalSetup
+            ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
+            : usesCredentials
+              ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
+              : gt`Sign in on ${{ environment: environmentLabel }}.`;
   const statusMessage = auth?.phase === "failed" ? auth.message : null;
-  const disabled = readOnly || pending || query.error !== null || isDiscovering;
+  const disabled = readOnly || pending || query.error !== null || isDiscovering || checkingCodex;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   const url =
@@ -181,7 +222,7 @@ export function ProviderAuthenticationSection({
     <SettingsRow
       title={gt`Account`}
       description={
-        signedIn && !active && provider.auth.email?.trim() ? (
+        signedIn && !separate && !checkingCodex && !active && provider.auth.email?.trim() ? (
           <span>
             <T>
               Signed in as{" "}
@@ -232,7 +273,7 @@ export function ProviderAuthenticationSection({
               </SelectPopup>
             </Select>
           ) : null}
-          {url ? (
+          {url && !separate ? (
             <>
               <Button
                 size="sm"
@@ -308,34 +349,53 @@ export function ProviderAuthenticationSection({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={disabled || !provider.enabled || !provider.installed || !auth}
+                disabled={
+                  disabled ||
+                  !provider.enabled ||
+                  !provider.installed ||
+                  !auth ||
+                  (separate &&
+                    (!window.desktopBridge ||
+                      readProviderAuthCallbackMode(environmentId) !== "server"))
+                }
                 onClick={() =>
-                  void run(() =>
-                    start({
+                  void run(async () => {
+                    const result = await start({
                       environmentId,
                       input: {
                         instanceId,
                         callbackMode: readProviderAuthCallbackMode(environmentId),
-                        ...(methodId && auth?.methods?.some((method) => method.id === methodId)
-                          ? { methodId }
-                          : {}),
+                        ...(separate
+                          ? { methodId: SEPARATE_CODEX_METHOD }
+                          : methodId && auth?.methods?.some((method) => method.id === methodId)
+                            ? { methodId }
+                            : {}),
                       },
-                    }),
-                  )
+                    });
+                    if (separate && result._tag === "Success") setClickedFlow(result.value.flowId);
+                    return result;
+                  })
                 }
               >
-                {signedIn
-                  ? gt`Change account`
-                  : auth?.phase === "failed" || auth?.phase === "cancelled"
-                    ? usesCredentials
-                      ? gt`Retry connection`
-                      : gt`Retry sign-in`
-                    : usesCredentials
-                      ? gt`Connect`
-                      : gt`Sign in`}
+                {separate
+                  ? gt`Sign in with another account`
+                  : signedIn
+                    ? gt`Change account`
+                    : auth?.phase === "failed" || auth?.phase === "cancelled"
+                      ? usesCredentials
+                        ? gt`Retry connection`
+                        : gt`Retry sign-in`
+                      : usesCredentials
+                        ? gt`Connect`
+                        : gt`Sign in`}
               </Button>
             ) : null}
-            {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
+            {!active &&
+            !separate &&
+            !checkingCodex &&
+            auth &&
+            signedIn &&
+            (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"
                 variant="ghost"

@@ -34,9 +34,11 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import * as AccountRotation from "./AccountRotation.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -52,6 +54,11 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+
+const layerNoRotation = AccountRotation.layer.pipe(
+  Layer.provide(ProviderInstanceRegistry.layerEmpty),
+  Layer.provide(ServerSettings.layerTest()),
+);
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -90,6 +97,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
       observedProjectionStore,
       Scheduler.layer,
       ServerSettings.layerTest(settings),
+      layerNoRotation,
     );
 
     const threadId = ThreadId.make("thread:limit-recovery-idle-sweep");
@@ -258,6 +266,7 @@ describe("limitRecoveryCommand arming", () => {
                   }),
               }),
             ),
+            Layer.provide(layerNoRotation),
           ),
         ).pipe(Layer.provideMerge(base));
 
@@ -421,7 +430,13 @@ describe("account rotation at a usage limit", () => {
   ) as [ProviderInstanceId, ProviderInstanceId, ProviderInstanceId];
 
   /** Each run gets one scripted outcome, in order; the last one is left running. */
-  type Limit = "fails" | "waits" | "retries soon" | "stopped, then fails";
+  type Limit =
+    | "fails"
+    | "waits"
+    | "retries soon"
+    | "stopped, then fails"
+    | "passes the threshold"
+    | "passes the threshold during a tool";
   it.effect.each<{
     name: string;
     rotation: ReadonlyArray<ProviderInstanceId>;
@@ -459,6 +474,24 @@ describe("account rotation at a usage limit", () => {
       accounts: [first],
     },
     { name: "stays off when not listed", rotation: [], limits: ["fails"], accounts: [first] },
+    {
+      name: "moves a running turn once its account passes the threshold",
+      rotation: [first, second],
+      limits: ["passes the threshold"],
+      accounts: [first, second],
+    },
+    {
+      name: "lets a running tool finish before moving",
+      rotation: [first, second],
+      limits: ["passes the threshold during a tool"],
+      accounts: [first],
+    },
+    {
+      name: "stays when every account passed the threshold",
+      rotation: [first, second],
+      limits: ["passes the threshold", "passes the threshold"],
+      accounts: [first, second],
+    },
   ])("$name", ({ rotation, limits, accounts }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("account-rotation-limit");
@@ -527,6 +560,8 @@ describe("account rotation at a usage limit", () => {
             }),
         }),
       );
+      const usedPercent = new Map<ProviderInstanceId, number>();
+      const sweeps: Array<Effect.Effect<void>> = [];
       const snapshot = (instanceId: ProviderInstanceId): ServerProvider => ({
         instanceId,
         driver,
@@ -543,11 +578,45 @@ describe("account rotation at a usage limit", () => {
         // The 429 can arrive while the bars still read below the threshold.
         usageLimits: {
           checkedAt: "2026-12-15T12:00:00.000Z",
-          windows: [{ id: "session", kind: "session", label: "Session", usedPercent: 40 }],
+          windows: [
+            {
+              id: "session",
+              kind: "session",
+              label: "Session",
+              usedPercent: usedPercent.get(instanceId) ?? 40,
+            },
+          ],
         },
       });
+      const providerInstances = {
+        getInstance: (instanceId: ProviderInstanceId) =>
+          Effect.succeed({
+            snapshot: { getSnapshot: Effect.sync(() => snapshot(instanceId)) },
+          } as ProviderInstance),
+      };
       const layerTest = UsageLimitRecoveryWorker.layer.pipe(
-        Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
+        Layer.provide(
+          AccountRotation.layer.pipe(
+            Layer.provide(
+              Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  ...providerInstances,
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+            ),
+          ),
+        ),
+        Layer.provide(
+          Layer.succeed(Scheduler.Scheduler, {
+            register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+              Effect.gen(function* () {
+                const context = yield* Effect.context<R>();
+                sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+              }),
+          }),
+        ),
         Layer.provideMerge(
           McpToolkitSupport.makeMcpTestBaseLayer({
             prefix: "t3-account-rotation-limit-",
@@ -558,12 +627,7 @@ describe("account rotation at a usage limit", () => {
               providerInstances: { [second]: { driver }, [third]: { driver } },
             },
             runEffectWorker: true,
-            providerInstances: {
-              getInstance: (instanceId) =>
-                Effect.succeed({
-                  snapshot: { getSnapshot: Effect.succeed(snapshot(instanceId)) },
-                } as ProviderInstance),
-            },
+            providerInstances,
           }),
         ),
       );
@@ -625,6 +689,43 @@ describe("account rotation at a usage limit", () => {
               runId: entry.turn.runId,
               reason: "Stopped",
             });
+          } else if (
+            limit === "passes the threshold" ||
+            limit === "passes the threshold during a tool"
+          ) {
+            if (limit === "passes the threshold during a tool") {
+              const toolSeen = yield* watch(
+                (event) =>
+                  event.type === "turn-item.updated" && event.payload.type === "command_execution",
+              );
+              const now = yield* DateTime.now;
+              yield* Queue.offer(entry.events, {
+                type: "turn_item.updated",
+                driver,
+                turnItem: {
+                  id: TurnItemId.make("item:tool"),
+                  threadId,
+                  runId: entry.turn.runId,
+                  nodeId: entry.turn.rootNodeId,
+                  providerThreadId: entry.turn.providerThread.id,
+                  providerTurnId: ProviderTurnId.make(`provider-turn:${entry.turn.attemptId}`),
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "running",
+                  title: null,
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  type: "command_execution",
+                  input: "sleep 60",
+                },
+              });
+              yield* Fiber.join(toolSeen);
+            }
+            usedPercent.set(entry.turn.modelSelection.instanceId, 90);
+            yield* Effect.forEach(sweeps, (sweep) => sweep, { discard: true });
+            continue;
           } else if (limit === "waits" || limit === "retries soon") {
             const now = yield* DateTime.now;
             yield* Queue.offer(entry.events, {

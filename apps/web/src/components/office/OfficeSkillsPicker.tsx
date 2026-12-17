@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, OfficeDepartment } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
@@ -16,10 +16,12 @@ import {
   recommendedOfficeSkills,
 } from "./officeSkills.logic";
 
-/** Picks the skills a department loads, from the ones this machine has or by typing a name. */
+/** Picks the skills a department or a seat loads, from this machine's or by typing a name. */
 export function OfficeSkillsPicker(props: {
   readonly environmentId: EnvironmentId;
   readonly department: Pick<OfficeDepartment, "id" | "name" | "instructions">;
+  /** Who loads them, beside the heading. */
+  readonly hint: ReactNode;
   readonly value: ReadonlyArray<string>;
   readonly onChange: (skills: ReadonlyArray<string>) => void;
 }) {
@@ -44,9 +46,7 @@ export function OfficeSkillsPicker(props: {
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="mb-2 flex w-full items-baseline gap-2 font-medium text-sm">
         {gt`Skills`}
-        <span className="font-normal text-muted-foreground">
-          {gt`Every agent here loads them first.`}
-        </span>
+        <span className="font-normal text-muted-foreground">{props.hint}</span>
       </legend>
       {value.length === 0 ? null : (
         <div className="flex flex-wrap gap-1.5">

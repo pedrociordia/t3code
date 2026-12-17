@@ -36,7 +36,7 @@ export function hasNestedThreads(threads: readonly NestableThread[]): boolean {
 
 /**
  * Lists each thread under a listed parent in its own thread group, so groups stay together.
- * Roots keep their order; siblings list by creation, so one getting busy does not move it.
+ * Roots keep their order; siblings list by creation, or first by the lowest `rankOf` in their tree.
  * `visibleKey`, the open thread, stays shown under a closed ancestor.
  */
 export function nestThreadList<T extends NestableThread>(
@@ -44,6 +44,8 @@ export function nestThreadList<T extends NestableThread>(
   options: {
     readonly collapsedKeys?: ReadonlySet<string>;
     readonly visibleKey?: string | null;
+    readonly rankOf?: (thread: T) => number;
+    readonly compareSiblings?: (left: T, right: T) => number;
   } = {},
 ): ReadonlyArray<ThreadNestRow<T>> {
   const keys = threads.map(threadKeyOf);
@@ -62,9 +64,28 @@ export function nestThreadList<T extends NestableThread>(
     if (siblings) siblings.push(thread);
     else children.set(parentKey, [thread]);
   });
+  const { rankOf } = options;
+  const ranks = new Map<string, number>();
+  const treeRank = (thread: T): number => {
+    if (rankOf === undefined) return 0;
+    const key = threadKeyOf(thread);
+    const known = ranks.get(key);
+    if (known !== undefined) return known;
+    const own = rankOf(thread);
+    // Set before its children, which a nesting cycle leads back here.
+    ranks.set(key, own);
+    const rank = Math.min(own, ...(children.get(key) ?? []).map(treeRank));
+    ranks.set(key, rank);
+    return rank;
+  };
   for (const siblings of children.values()) {
     if (siblings.length > 1)
-      siblings.sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+      siblings.sort(
+        (left, right) =>
+          treeRank(left) - treeRank(right) ||
+          options.compareSiblings?.(left, right) ||
+          Date.parse(left.createdAt) - Date.parse(right.createdAt),
+      );
   }
   const collapsedKeys = options.collapsedKeys;
   const visibleKey = options.visibleKey ?? null;

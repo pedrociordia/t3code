@@ -16,6 +16,7 @@ import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
+  ModelSelection,
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -689,7 +690,7 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
-  /** A subagent that works in the office, so clients list it even when idle. */
+  /** An office seat that must survive idle and older-thread pagination. */
   readonly isOfficeAgent: boolean;
 }
 
@@ -897,6 +898,16 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  /** Turns running now, with what decides the account they should run on. */
+  readonly listRunningRuns: () => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly runId: RunId;
+      readonly modelSelection: ModelSelection;
+    }>,
+    ProjectionStoreV2Error
+  >;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -6758,6 +6769,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         INDEXED BY orchestration_v2_projection_runs_recovery_idx
       WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
     `;
+
+    const listRunningRuns = Effect.fn("ProjectionStore.listRunningRuns")(
+      function* () {
+        const rows = yield* sql<{
+          readonly project_id: string;
+          readonly payload_json: string;
+        }>`
+          SELECT t.project_id, r.payload_json
+          FROM (${recoveryRuns}) AS r
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+          WHERE r.status = 'running'
+        `;
+        return yield* Effect.forEach(rows, (row) =>
+          Effect.map(decodeRunPayload(row.payload_json), (run) => ({
+            threadId: run.threadId,
+            projectId: ProjectId.make(row.project_id),
+            runId: run.id,
+            modelSelection: run.modelSelection,
+          })),
+        );
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
 
     // An OR here parses every idle thread's payload. Collect rowids from the two
     // indexes so SQLite reads each matching provider thread once, in table order.
@@ -12853,8 +12887,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
-        readonly subagent_title: string | null;
-        readonly subagent_office: string | null;
+        readonly seat_title: string | null;
+        readonly seat_office: string | null;
       }>`
         SELECT
           t.thread_id,
@@ -12883,11 +12917,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
           ) AS has_remote_tasks,
-          -- Outside the index, so only subagents read their row.
-          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
-            THEN t.title END AS subagent_title,
-          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
-            THEN t.payload_json -> '$.office' END AS subagent_office
+          -- Read seat fields only for rows that could be omitted.
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent' OR ${indexedField("$.settledOverride")} = 'settled'
+            THEN t.title END AS seat_title,
+          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} = 'subagent' OR ${indexedField("$.settledOverride")} = 'settled'
+            THEN t.payload_json -> '$.office' END AS seat_office
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
@@ -12917,10 +12951,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
         isOfficeAgent:
-          row.subagent_title !== null &&
-          (row.subagent_office === null
-            ? isOfficeAgentThread({ title: row.subagent_title })
-            : row.subagent_office !== "null"),
+          row.seat_title !== null &&
+          (row.seat_office === null
+            ? row.relationship_to_parent === "subagent"
+              ? isOfficeAgentThread({ title: row.seat_title })
+              : parseOfficeTitle(row.seat_title) !== null
+            : row.seat_office !== "null"),
       }));
     }, Effect.mapError(shellSnapshotReadError));
 
@@ -13206,6 +13242,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      listRunningRuns: readOnReader(listRunningRuns),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),

@@ -296,6 +296,30 @@ describe("resolveComposerProviderSelection", () => {
     ])[0]!;
   }
 
+  it("moves an existing Codex conversation only within its explicit history group", () => {
+    const options = { continuation: { groupKey: "codex:shared" } };
+    const main = entry("codex", "codex", options);
+    const second = entry("codex", "second", options);
+    for (const [a, b] of [
+      [main, second],
+      [second, main],
+    ] as const) {
+      const other = entry("claudeAgent", "other", options);
+      const pick = (locked: typeof main) =>
+        resolveComposerProviderSelection({
+          entries: [other, b, locked],
+          lockedProvider: locked.driverKind,
+          lockedInstanceId: locked.instanceId,
+          candidateInstanceIds: [other.instanceId, b.instanceId, locked.instanceId],
+        }).selectedProviderEntry?.instanceId;
+      expect(pick(a)).toBe(b.instanceId);
+      expect(pick(entry("codex", a.instanceId))).toBe(a.instanceId);
+      expect(
+        pick(entry("codex", a.instanceId, { continuation: { groupKey: "codex:other" } })),
+      ).toBe(a.instanceId);
+    }
+  });
+
   function importedThread(instanceId: ProviderInstanceId) {
     return makeThread({
       modelSelection: { instanceId, model: "default" },

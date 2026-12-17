@@ -127,3 +127,38 @@ export function readCodexAuthDelivery(value: string) {
     return undefined;
   }
 }
+
+export const SEPARATE_CODEX_METHOD = "codex-separate";
+export const CODEX_GUEST_LINK = "polardex-codex-guest:";
+// Keep the CLI's PKCE challenge and callback. Never forward a supplied return URL.
+export function accountChooser(raw: string) {
+  const url = URL.parse(raw);
+  if (
+    raw.length > 16384 ||
+    !url ||
+    url.origin !== "https://auth.openai.com" ||
+    url.pathname !== "/oauth/authorize" ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    return;
+  const query = url.searchParams;
+  if (
+    new Set(query.keys()).size !== query.size ||
+    query.has("login_hint") ||
+    !/^[-_A-Za-z0-9]{16,128}$/.test(query.get("state") ?? "") ||
+    query.get("client_id") !== "app_EMoamEEZ73f0CkXaXp7hrann" ||
+    !/^[\w-]{43}$/.test(query.get("code_challenge") ?? "") ||
+    query.has("access_token") ||
+    query.has("code") ||
+    query.get("code_challenge_method") !== "S256" ||
+    query.get("response_type") !== "code" ||
+    !/^http:\/\/(?:localhost|127\.0\.0\.1):(?:1455|1457)\/auth\/callback$/.test(
+      query.get("redirect_uri") ?? "",
+    )
+  )
+    return;
+  query.set("prompt", "select_account");
+  return url.href;
+}

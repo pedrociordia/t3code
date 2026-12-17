@@ -1,7 +1,9 @@
+import { codexSkillToken } from "@t3tools/shared/inlineSkills";
 import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { officeRuntimePolicy } from "../officeInstructions.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
 import {
@@ -216,10 +218,61 @@ describe("CodexAdapter runtime policy", () => {
       }),
   );
 
+  it.effect(
+    "keeps a director read-only on a turn and restart load, even with a writable override",
+    () =>
+      Effect.gen(function* () {
+        for (const role of ["director", "worker"] as const) {
+          const { thread, controller } = yield* openCodexHarness({ scenario: "office-" + role });
+          const office = officeRuntimePolicy({
+            title: "Renamed",
+            office: { role, departmentId: "example" },
+            nestedUnderThreadId: null,
+          });
+          assert.isDefined(office);
+          const runtimePolicy = {
+            ...CODEX_TEST_RUNTIME_POLICY,
+            runtimeMode: "full-access" as const,
+            office,
+            sandboxPolicy: { type: "dangerFullAccess" },
+          };
+          const turn = yield* CodexAdapter.buildCodexTurnStartParams({
+            nativeThreadId: "test",
+            codexInput: [{ type: "text", text: "Review the attachment." }],
+            runtimePolicy,
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+          });
+          assert.equal(turn.additionalContext?.["t3_code_office"]?.value, office.instructions);
+          assert.equal(
+            turn.sandboxPolicy?.type,
+            role === "director" ? "readOnly" : "dangerFullAccess",
+          );
+          if (role === "director") {
+            yield* thread.resume({ runtimePolicy });
+            const request = controller.requests().find((r) => r.method === "thread/resume");
+            assert.equal(
+              (request?.params as { sandbox: string } | undefined)?.sandbox,
+              "read-only",
+            );
+          }
+          yield* thread.resume({ runtimePolicy, restartContinuationRunId: RunId.make("restart") });
+          const resume = controller
+            .requests()
+            .filter((r) => r.method === "thread/resume")
+            .at(-1);
+          assert.equal(
+            (resume?.params as { sandbox: string } | undefined)?.sandbox,
+            role === "director" ? "read-only" : "danger-full-access",
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("derives concrete Codex turn policies from every PolarDex runtime mode", () =>
     Effect.gen(function* () {
       const build = (
         runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+        office?: ProviderAdapter.ProviderAdapterRuntimePolicy["office"],
       ) =>
         CodexAdapter.buildCodexTurnStartParams({
           nativeThreadId: `native-${runtimeMode}`,
@@ -228,6 +281,7 @@ describe("CodexAdapter runtime policy", () => {
             runtimeMode,
             interactionMode: "default",
             cwd: null,
+            ...(office === undefined ? {} : { office }),
           },
           modelSelection: {
             instanceId: ProviderInstanceId.make("codex"),
@@ -260,6 +314,14 @@ describe("CodexAdapter runtime policy", () => {
       });
       assert.equal(fullAccess.approvalsReviewer, "user");
       assert.equal(fullAccess.sandboxPolicy?.type, "dangerFullAccess");
+
+      for (const role of ["lead", "director", "worker"] as const) {
+        const seated = yield* build("full-access", { role, instructions: "" });
+        assert.equal(
+          seated.sandboxPolicy?.type,
+          role === "worker" ? "dangerFullAccess" : "readOnly",
+        );
+      }
     }),
   );
 
@@ -6752,5 +6814,129 @@ describe("CodexAdapter file-change approval paths", () => {
         assert.equal(seen[0]?.kind, "file-change");
         assert.equal(seen[4]?.kind, "file-read");
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+});
+
+describe("Codex skill origins", () => {
+  const name = "sample-ficha";
+  const cwd = "/lab";
+  const local = {
+    name,
+    path: "/lab/.agents/skills/sample-ficha/SKILL.md",
+    scope: "user",
+    description: "local",
+    enabled: true,
+  } as const;
+  const synced = {
+    ...local,
+    path: "/lab/.agents/skills/synced/group/sample-ficha/SKILL.md",
+    description: "synced",
+  };
+  const user = {
+    messageId: MessageId.make("sample"),
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+  } as const;
+  const read =
+    (
+      skills: CodexSchema.V2SkillsListResponse__SkillsListEntry["skills"],
+      disabled: string[] = [],
+      workspace = cwd,
+    ) =>
+    () =>
+      Effect.succeed({ response: { data: [{ cwd: workspace, errors: [], skills }] }, disabled });
+  const select = (text: string, source = read([local, synced]), workspace: string | null = cwd) =>
+    CodexAdapter.resolveCodexSkillMentions({ ...user, text }, workspace, 0, source);
+  it.effect("selects only the requested name and path in a native request", () =>
+    Effect.gen(function* () {
+      for (const skill of [local, synced]) {
+        const token = "$" + codexSkillToken(skill);
+        const result = yield* select(token + " and " + token, read([synced, local]));
+        assert.deepEqual(result.skills, [{ type: "skill", name, path: skill.path }]);
+        assert.equal(result.text, name + " and " + name);
+      }
+      const unique = yield* select("$sample-ficha", read([local]));
+      assert.deepEqual(unique.skills, [{ type: "skill", name, path: local.path }]);
+    }),
+  );
+  it.effect("rejects ambiguous, stale, disabled or unverified choices without fallback", () =>
+    Effect.gen(function* () {
+      const token = "$" + codexSkillToken(synced);
+      for (const attempt of [
+        select("$sample-ficha"),
+        select("€SAMPLE-FICHA"),
+        select(token, read([local])),
+        select(token, read([local, { ...synced, enabled: false }])),
+        select(token, read([local, synced], [name])),
+        select(token, read([synced], [], "/different")),
+        select(token, read([synced]), null),
+        select("$sample-ficha", read([local, synced]), null),
+        select("$" + codexSkillToken({ ...local, path: "/outside/SKILL.md" })),
+        select("$sample-ficha:origin-/outside/SKILL.md"),
+        select(token + " $sample-ficha"),
+        CodexAdapter.resolveCodexSkillMentions(
+          { ...user, text: token, creationSource: "mcp" },
+          cwd,
+          0,
+          read([synced]),
+        ),
+      ])
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(attempt)));
+    }),
+  );
+  it.effect("leaves ordinary prompts and handoff context unselected", () =>
+    Effect.gen(function* () {
+      const prefix = "$sample-ficha\n\n";
+      const text = prefix + "Discuss sample-ficha without a mention.";
+      const normal = yield* CodexAdapter.resolveCodexSkillMentions(
+        { ...user, text },
+        null,
+        prefix.length,
+        () => Effect.die("unexpected discovery"),
+      );
+      assert.deepEqual(normal, { text, skills: [] });
+      assert.deepEqual(yield* select("$HOME and $20"), { text: "$HOME and $20", skills: [] });
+    }),
+  );
+  it.effect("uses only the direct draft even with inline and appended material", () =>
+    Effect.gen(function* () {
+      const token = "$" + codexSkillToken(synced);
+      const prefix = "$sample-ficha\n";
+      const text = prefix + "Discuss.\n" + token;
+      const none = yield* CodexAdapter.resolveCodexSkillMentions(
+        { ...user, text, skillSourceText: "Discuss." },
+        cwd,
+        prefix.length,
+        read([synced]),
+      );
+      assert.deepEqual(none, { text, skills: [] });
+      const result = yield* CodexAdapter.resolveCodexSkillMentions(
+        { ...user, text: prefix + token + "\n$sample-ficha", skillSourceText: token },
+        cwd,
+        prefix.length,
+        read([local, synced]),
+      );
+      assert.deepEqual(CodexAdapter.codexTextInput(result.text, result.skills), [
+        { type: "text", text: prefix + name + "\n$sample-ficha", text_elements: [] },
+        { type: "skill", name, path: synced.path },
+      ]);
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            CodexAdapter.resolveCodexSkillMentions(
+              { ...user, text, skillSourceText: "$sample-ficha" },
+              cwd,
+              prefix.length,
+              read([local, synced]),
+            ),
+          ),
+        ),
+      );
+      assert.deepEqual(yield* select("CSS transform:origin-left"), {
+        text: "CSS transform:origin-left",
+        skills: [],
+      });
+    }),
   );
 });

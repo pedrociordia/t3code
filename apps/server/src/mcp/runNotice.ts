@@ -1,23 +1,15 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  MessageId,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
+import { officeWatching, officePaused, officeNeedsDecision } from "@t3tools/shared/officeFollowUps";
+import { deliverRunNotice } from "../orchestration-v2/runNotice.ts";
 import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { loadCaller } from "./threadAccess.ts";
 
 const NOTICE_WAIT_MS = 24 * 60 * 60 * 1000;
-
-const STOPPED_BELOW_YOU =
-  " Check each of these yourself: the work is finished, it was tested, the shared knowledge base is updated. If any is missing, send it back now with t3_thread_send and say exactly what is missing. If all are there, archive it with t3_thread_organize. Leave it stopped only when it waits on the user, and then tell the user what for.";
 
 /**
  * Queues one message to the caller once a run it started in another thread, and the work that run
@@ -40,7 +32,7 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
     const { scope, threads } = yield* loadCaller();
     const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     const wait = { threadId: started.threadId, runId: started.runId };
-    const status =
+    const completion =
       environmentId === undefined
         ? yield* threads
             .waitForThread({
@@ -52,7 +44,7 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
             .pipe(
               Effect.map((result) => {
                 const run = result.timedOut ? undefined : (result.resultRun ?? result.run);
-                return run == null ? undefined : runOutcome(run);
+                return run == null ? undefined : { status: runOutcome(run), id: run.id };
               }),
             )
         : Option.isNone(forwarding)
@@ -72,36 +64,45 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
                 Effect.map(
                   Option.match({
                     onNone: () => undefined,
-                    onSome: (result) => result.resultRun?.status ?? result.status,
+                    onSome: (result) => ({
+                      status: result.resultRun?.status ?? result.status,
+                      id: result.resultRun?.runId ?? result.runId ?? started.runId,
+                    }),
                   }),
                 ),
               );
     // An archived or deleted caller is not woken; loadCaller refuses a deleted one.
     const { caller } = yield* loadCaller();
-    if (status === undefined || caller === undefined || caller.archivedAt !== null) return;
-    const key = `${environmentId ?? "here"}:${started.threadId}:${started.runId}`;
-    const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
-    yield* threads.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make(`server:launch-notice:${key}`),
-      threadId: started.callerId,
-      messageId: MessageId.make(`message:launch-notice:${key}`),
-      text: `The thread you ${started.answersFor ? "put to work" : "launched"}, ${started.link ?? started.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${started.threadId}${where}.${started.answersFor ? STOPPED_BELOW_YOU : ""}`,
-      notification: {
-        source: { kind: "system" },
-        outcome:
-          status === "completed" || status === "failed"
-            ? status
-            : status === "cancelled" || status === "interrupted"
-              ? "cancelled"
-              : "unknown",
-        summary: `${started.answersFor ? "Office thread" : "Launched thread"} ${status}`,
-      },
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "agent",
-      creationSource: "server",
-    });
+    if (
+      completion === undefined ||
+      caller === undefined ||
+      caller.id !== started.callerId ||
+      caller.archivedAt !== null ||
+      caller.snoozedUntil != null ||
+      caller.limitRecovery != null
+    )
+      return;
+    if (started.answersFor && environmentId === undefined) {
+      const current = yield* threads.getThreadShell(started.threadId);
+      if (
+        !current ||
+        current.archivedAt !== null ||
+        current.deletedAt !== null ||
+        (current.nestedUnderThreadId != null && current.nestedUnderThreadId !== caller.id) ||
+        officeWatching(current) ||
+        officePaused(current) ||
+        officeNeedsDecision(current) ||
+        current.snoozedUntil != null ||
+        current.limitRecovery != null ||
+        current.pendingRuntimeRequest != null ||
+        (current.latestRunId && current.latestRunId !== completion.id) ||
+        officeNeedsDecision(caller) ||
+        officePaused(caller) ||
+        caller.pendingRuntimeRequest != null
+      )
+        return;
+    }
+    yield* deliverRunNotice(threads, started, completion, environmentId);
   },
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );

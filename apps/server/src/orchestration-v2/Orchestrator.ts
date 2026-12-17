@@ -1,3 +1,5 @@
+import * as Semaphore from "effect/Semaphore";
+import { officeChange } from "./officeContinuity.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -527,10 +529,14 @@ export interface OrchestratorV2Shape {
     readonly threadId: ThreadId;
     readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
   }) => Effect.Effect<void, OrchestratorV2Error>;
-  /** Moves a run its account's usage limit failed or keeps waiting to the next rotation account. */
+  /**
+   * Moves a run its account's usage limit failed or keeps waiting to the next rotation account.
+   * With `atThreshold`, moves one still running on an account past the rotation threshold.
+   */
   readonly continueOnNextAccount: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
+    readonly atThreshold?: boolean;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -2135,18 +2141,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     projection: Pick<
       OrchestrationV2ThreadProjection,
       "thread" | "providerSessions" | "providerThreads"
-    >,
+    > &
+      Partial<Pick<OrchestrationV2ThreadProjection, "runs" | "runtimeRequests">>,
     selection: ModelSelection,
     message: Parameters<typeof isBufferedProviderNotification>[0],
     limited?: ReadonlySet<ProviderInstanceId>,
   ) {
     if (isBufferedProviderNotification(message)) return selection;
+    const busy = projection.runtimeRequests?.some((request) => request.status === "pending")
+      ? "pending"
+      : projection.runs?.some((run) =>
+            ["preparing", "starting", "running", "waiting"].includes(run.status),
+          )
+        ? "running"
+        : undefined;
     const rotated = yield* accountRotation.selectionForTurn({
       selection,
+      ...(busy ? { busy } : {}),
       projectId: projection.thread.projectId,
       ...(limited === undefined ? {} : { limited }),
     });
     if (rotated.instanceId === selection.instanceId) return rotated;
+
     for (const session of projection.providerSessions) {
       if (
         session.providerInstanceId === selection.instanceId &&
@@ -2271,61 +2287,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .findThread(threadId)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
 
-  /** Who already leads the office, or directs the department, that `thread` is to. */
-  const officeSeatHolder = Effect.fn("Orchestrator.officeSeatHolder")(
-    function* (thread: Pick<OrchestrationV2AppThread, "id" | "title" | "office">) {
-      const { office } = yield* serverSettings.getSettings;
-      const seat = resolveOfficeSeat(thread, office.departments);
-      if (seat === null || seat.role === "worker") return null;
-      const { threads } = yield* projectionStore.getShellSnapshot({ location: "active" });
-      const roster = officeRoster(
-        threads.filter(
-          ({ id, archivedAt, deletedAt }) =>
-            id !== thread.id && archivedAt === null && deletedAt === null,
-        ),
-        office.departments,
-      );
-      const holders =
-        seat.role === "lead"
-          ? roster.leads
-          : roster.rooms.find(({ department }) => department.id === seat.department?.id)?.directors;
-      return holders?.[0] ?? null;
-    },
-    (effect, thread) =>
-      effect.pipe(
-        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
-      ),
-  );
+  const rosterLock = yield* Semaphore.make(1);
+  const changesRoster = (command: DispatchCommand) =>
+    command.type === "thread.create" ||
+    command.type === "thread.delete" ||
+    command.type === "thread.archive" ||
+    command.type === "thread.unarchive" ||
+    command.type === "thread.nest.set" ||
+    command.type === "thread.office.set" ||
+    command.type === "thread.settle" ||
+    command.type === "thread.auto-settle" ||
+    command.type === "thread.snooze" ||
+    command.type === "thread.title.regeneration.complete" ||
+    (command.type === "thread.metadata.update" && command.title !== undefined);
 
-  const refuseTakenOfficeSeat = Effect.fnUntraced(function* (
-    command: Extract<
-      OrchestrationV2Command,
-      { readonly type: "thread.create" | "thread.office.set" }
-    >,
-    current?: OrchestrationV2AppThread,
+  const protectOffice = Effect.fnUntraced(function* (
+    command: DispatchCommand,
+    before: OrchestrationV2AppThread | null,
+    next: OrchestrationV2AppThread,
   ) {
-    if (command.office == null) return;
-    // Spelling out the seat its title already gives a thread takes nothing from anyone.
-    if (current !== undefined && current.office === undefined) {
-      const { office } = yield* serverSettings.getSettings.pipe(Effect.orDie);
-      const seat = resolveOfficeSeat(current, office.departments);
-      if (
-        seat?.role === command.office.role &&
-        (command.office.role === "lead" || seat.department?.id === command.office.departmentId)
-      )
-        return;
-    }
-    const holder = yield* officeSeatHolder({
-      id: command.threadId,
-      title: "",
-      office: command.office,
-    });
-    if (holder !== null)
+    if (
+      !changesRoster(command) ||
+      (!resolveOfficeSeat(next, []) && !(before && resolveOfficeSeat(before, [])))
+    )
+      return next;
+    const { office } = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
+    const { threads } = yield* projectionStore
+      .getShellSnapshot({ location: "active" })
+      .pipe(mapDispatchError(command));
+    const result = officeChange(
+      before,
+      next,
+      command.type,
+      office.departments,
+      threads,
+      command.type === "thread.office.set" && command.releaseSeat === true,
+    );
+    if (result.problem !== undefined)
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `That seat is taken by "${holder.title}" (${holder.id}).`,
+        cause: result.problem,
       });
+    return result.thread;
   });
 
   /** Side chats live inside their parent, so deleting or archiving the parent takes them too. */
@@ -4679,7 +4683,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
-    yield* refuseTakenOfficeSeat(command);
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -4689,7 +4692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
         ? command.group
         : undefined;
-    const thread: OrchestrationV2AppThread = {
+    const thread = yield* protectOffice(command, null, {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
@@ -4729,7 +4732,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       snoozedAt: null,
       lastVisitedAt: null,
       deletedAt: null,
-    };
+    });
 
     yield* emitEvent({
       type: "thread.created",
@@ -5201,9 +5204,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       return;
     }
-    if (command.type === "thread.office.set") yield* refuseTakenOfficeSeat(command, thread);
-    const seatTaken =
-      command.type === "thread.unarchive" && (yield* officeSeatHolder(thread)) !== null;
     if (
       command.type === "thread.metadata.update" &&
       command.expectedWorktreePath !== undefined &&
@@ -5798,7 +5798,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
-    const updatedThread: OrchestrationV2AppThread = (() => {
+    const proposedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
           return {
@@ -5812,8 +5812,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.unarchive":
           return {
             ...thread,
-            // Archiving freed its seat, and somebody else has it now.
-            ...(seatTaken ? { office: null } : {}),
             archivedAt: null,
             updatedAt: now,
           };
@@ -6426,6 +6424,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
       }
     })();
+    const updatedThread = yield* protectOffice(command, thread, proposedThread);
     if (command.type === "thread.pull-request-watch.checks-reopen") {
       if (updatedThread === thread) return;
       yield* emit(
@@ -7138,7 +7137,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.targetThreadId,
       providerInstanceId: targetThread.providerInstanceId,
       occurredAt: now,
-      payload: targetThread,
+      payload: { ...targetThread, office: null },
     });
     if (madeGroup !== undefined) {
       yield* emitEvent({
@@ -9592,13 +9591,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return;
     }
-    // Another account picked with this message is the user's choice for the turn.
-    if (
-      command.modelSelection === undefined ||
-      command.modelSelection.instanceId === projection.thread.modelSelection.instanceId
-    ) {
-      modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
-    }
+    // The threshold is a ceiling, so it also moves a turn off an account picked with this message.
+    modelSelection = yield* selectionForTurn(projection, modelSelection, incomingMessage);
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
     const pendingForkTransfer = supersedesForkTransfer
@@ -11275,6 +11269,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: command.createdBy,
           creationSource: command.creationSource,
         }),
+        office: null,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -13506,8 +13501,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
-          createdBy: "user" as const,
-          creationSource: "server" as const,
+          // Keep the stamped responder just as for live replies. A new run is not
+          // evidence that the answer came from a person.
+          createdBy: command.createdBy ?? ("system" as const),
+          creationSource: command.creationSource ?? ("server" as const),
           dispatchMode,
         };
         yield* dispatchMessage(answer, events, effects);
@@ -18334,6 +18331,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
               ),
             );
+          yield* protectOffice(deletion, projection.thread, projection.thread);
           return yield* mapDispatchError(command)(
             planThreadDeletion({
               command: deletion,
@@ -19213,6 +19211,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchWithReceiptEffect: typeof dispatchCommandWithReceipt = (...args) => {
     const [command] = args;
     const dispatch = dispatchCommandWithReceipt(...args);
+    // Take after the thread lock. Never acquire another thread lock inside this section.
+    if (changesRoster(command)) return rosterLock.withPermit(dispatch);
     if (command.type !== "thread.stop") return dispatch;
     return dispatch.pipe(
       Effect.tap((result) =>
@@ -20093,7 +20093,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 input.threadId,
                 ["runs", "turnItems", "runtimeRequests", "providerSessions", "providerThreads"],
                 {
-                  turnItemTypes: ["error"],
+                  ...(input.atThreshold === true
+                    ? {
+                        turnItemTypes: [
+                          "command_execution",
+                          "file_change",
+                          "dynamic_tool",
+                          "subagent",
+                        ],
+                        turnItemStatuses: ["pending", "running", "waiting"],
+                      }
+                    : { turnItemTypes: ["error"] }),
                   turnItemRunIds: [input.runId],
                   runtimeRequestStatuses: ["pending"],
                 },
@@ -20112,8 +20122,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runtimeRequests.length > 0
           )
             return;
-          const waiting = run.status === "running" && turnItems.some(isUsageLimitWait);
-          if (!waiting && latestRootProviderFailure(run, turnItems)?.class !== "usage_limit")
+          const running = run.status === "running";
+          // A running tool costs no usage, so its result lands before the turn moves.
+          if (input.atThreshold === true && (!running || turnItems.length > 0)) return;
+          const restarts =
+            input.atThreshold === true || (running && turnItems.some(isUsageLimitWait));
+          if (!restarts && latestRootProviderFailure(run, turnItems)?.class !== "usage_limit")
             return;
           // A continuation's message names the run it took over, so the chain lists every account
           // that refused this turn.
@@ -20127,6 +20141,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ) {
             limited.add(refused.providerInstanceId);
           }
+          // This account has refused nothing yet: its bars decide whether the turn moves.
+          if (input.atThreshold === true) limited.delete(run.providerInstanceId);
           const messageId = accountSwitchMessageId(run.id);
           const createdBy = "agent" as const;
           const creationSource = "server" as const;
@@ -20154,7 +20170,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             attachments: [],
             createdBy,
             creationSource,
-            ...(waiting
+            ...(restarts
               ? { dispatchMode: { type: "restart_active", targetRunId: run.id } }
               : {
                   dispatchMode: { type: "start_immediately" },

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
+import { SEPARATE_CODEX_METHOD } from "@t3tools/shared/codexAuthHandoff";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
@@ -4207,7 +4208,20 @@ const layerWsRpc = (
               );
               return { outcome };
             }),
-          [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
+          [WS_METHODS.providerAuthStart]: (input) =>
+            input.methodId === SEPARATE_CODEX_METHOD &&
+            (currentSession.subject !== "desktop-bootstrap" ||
+              !currentSession.scopes.includes(AuthSettingsWriteScope) ||
+              !currentSession.scopes.includes(AuthProvidersManageScope))
+              ? Effect.fail(
+                  new ProviderSetupError({
+                    instanceId: input.instanceId,
+                    operation: "start",
+                    detail:
+                      "Choose the second account on the local desktop with provider and settings access.",
+                  }),
+                )
+              : providerAuth.start(input, currentSessionId),
           [WS_METHODS.providerAuthRespond]: (input) =>
             Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
               Effect.andThen(providerAuth.respond(input, currentSessionId)),

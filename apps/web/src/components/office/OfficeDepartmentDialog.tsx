@@ -131,7 +131,9 @@ export function OfficeDepartmentDialog(props: {
               </div>
               {seated > 0 ? (
                 <p className="text-muted-foreground text-xs">
-                  <T>To remove this department, archive its threads or move them first.</T>
+                  <T>
+                    Only an empty department can be removed. Keep its director and team together.
+                  </T>
                 </p>
               ) : null}
             </div>

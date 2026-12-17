@@ -16,6 +16,19 @@ const complete = (loginId) => {
     method: "account/login/completed",
     params: { loginId: "other-login", success: false, error: "x" },
   });
+  if (process.env.T3_TEST_FRESH_LOGIN === "yes") {
+    const home = process.env.CODEX_HOME;
+    if (
+      !home ||
+      !home.includes("codex-signin-") ||
+      !process.argv.includes('cli_auth_credentials_store="file"') ||
+      process.env.OPENAI_API_KEY ||
+      process.env.CODEX_API_KEY
+    )
+      throw new Error("unsafe sign-in");
+    NodeFS.writeFileSync(home + "/auth.json", "inert-test-marker", { flag: "wx", mode: 0o600 });
+    NodeFS.writeFileSync(home + "/history.sqlite", "private probe");
+  }
   signedIn = true;
   write({ method: "account/login/completed", params: { loginId, success: true, error: null } });
 };
@@ -51,7 +64,11 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
           result: {
             type: "chatgpt",
             loginId: "login-browser",
-            authUrl: "https://auth.openai.com/oauth/authorize?state=s",
+            authUrl:
+              "https://auth.openai.com/oauth/authorize?state=s" +
+              (params.codexStreamlinedLogin === false
+                ? "ynthetic_example_state&client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&code_challenge=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback"
+                : ""),
           },
         });
         if (scenario === "complete") complete("login-browser");
@@ -82,6 +99,22 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
       if (params.type === "apiKey") {
         if (scenario === "rejectApiKey")
           return write({ id, error: { code: -32603, message: `bad key ${params.apiKey}` } });
+        if (process.env.T3_TEST_FRESH_LOGIN === "yes") {
+          const home = process.env.CODEX_HOME;
+          if (
+            !home ||
+            !home.includes("codex-signin-") ||
+            !process.argv.includes('cli_auth_credentials_store="file"') ||
+            process.env.OPENAI_API_KEY ||
+            process.env.CODEX_API_KEY
+          )
+            throw new Error("unsafe sign-in");
+          NodeFS.writeFileSync(home + "/auth.json", "inert-test-marker", {
+            flag: "wx",
+            mode: 0o600,
+          });
+          NodeFS.writeFileSync(home + "/history.sqlite", "private probe");
+        }
         signedIn = true;
         return write({ id, result: { type: "apiKey" } });
       }

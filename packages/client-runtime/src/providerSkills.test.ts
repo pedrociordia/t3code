@@ -262,3 +262,36 @@ describe("provider workspace snapshot refresh atom", () => {
     unmount();
   });
 });
+
+describe("Codex skill origins", () => {
+  it("preserves both choices regardless of order and collapses only the same path", () => {
+    const name = "sample-ficha";
+    const local = { name, enabled: true, path: "/lab/.agents/skills/sample-ficha/SKILL.md" };
+    const synced = { ...local, path: "/lab/.agents/skills/synced/group/sample-ficha/SKILL.md" };
+    const choices = (skills: ServerProvider["skills"]) =>
+      getProviderSkillsForSlashMenu(
+        resolveProviderSkillsForCwd({ ...provider, skills }, null),
+        true,
+      );
+    const menu = choices([local, synced, local]);
+    expect(menu.map((entry) => entry.path)).toEqual([local.path, synced.path]);
+    expect(menu.map((entry) => entry.name)).toEqual(
+      choices([synced, local])
+        .reverse()
+        .map((entry) => entry.name),
+    );
+    expect(new Set(menu.map((entry) => entry.name)).size).toBe(2);
+    expect(menu[0]?.displayName).toContain("local");
+    expect(menu[1]?.displayName).toContain("synced");
+    expect(choices([local])).toEqual([local]);
+    expect(choices([local, { ...synced, enabled: false }])).toEqual([menu[0]]);
+    const other = {
+      ...provider,
+      skills: [local, synced],
+      driver: ProviderDriverKind.make("claudeAgent"),
+    };
+    expect(getProviderSkillsForSlashMenu(resolveProviderSkillsForCwd(other, null), true)).toEqual([
+      local,
+    ]);
+  });
+});

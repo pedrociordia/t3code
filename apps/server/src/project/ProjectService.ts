@@ -1,3 +1,4 @@
+import { resolveOfficeSeat } from "@t3tools/shared/officeIdentity";
 import {
   CommandId,
   isListedThreadLineage,
@@ -835,6 +836,12 @@ export const make = Effect.gen(function* () {
     if (projection.thread.deletedAt !== null || projection.thread.projectId !== input.projectId) {
       return;
     }
+    // The seat may have changed after the project snapshot. Check again under its lock.
+    if (resolveOfficeSeat(projection.thread, []) !== null)
+      return yield* new ProjectInvalidError({
+        projectId: input.projectId,
+        detail: "An office seat still belongs to this project.",
+      });
     const command = {
       type: "thread.delete" as const,
       commandId: CommandId.make(`${input.commandId}:delete-thread:${threadId}`),
@@ -884,6 +891,11 @@ export const make = Effect.gen(function* () {
     const projectThreads = [...snapshot.threads, ...snapshot.archivedThreads].sort(
       (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
     );
+    if (projectThreads.some((t) => resolveOfficeSeat(t, []) !== null))
+      return yield* new ProjectInvalidError({
+        projectId,
+        detail: "Move the office seats and preserve their history before removing this project.",
+      });
     if (projectThreads.length > 0 && input.force !== true) {
       return yield* new ProjectNotEmptyError({ projectId });
     }

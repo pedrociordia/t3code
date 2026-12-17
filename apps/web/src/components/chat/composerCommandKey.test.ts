@@ -1,3 +1,5 @@
+import { ProviderDriverKind } from "@t3tools/contracts";
+import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -196,4 +198,59 @@ describe("composer menu arrows", () => {
       expect(onSelectComposerItem).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("Codex skill origins", () => {
+  it.each(["Enter", "Tab"])("requires an explicit choice before %s", (key) => {
+    const { input, submitComposer } = setup("$sample", true);
+    const items = ["a", "b"].map((origin) => ({
+      type: "skill" as const,
+      id: origin,
+      provider: ProviderDriverKind.make("codex"),
+      label: "sample",
+      description: origin,
+      skill: {
+        name: "sample:origin-" + origin.repeat(64),
+        path: "/" + origin + "/SKILL.md",
+        enabled: true,
+      },
+    }));
+    const current = {
+      ...input,
+      composerMenuItemsRef: { current: items },
+      resolveActiveComposerTrigger: () => ({
+        trigger: { kind: "skill" as const, query: "sample", rangeStart: 0, rangeEnd: 7 },
+      }),
+    };
+    const active = resolveComposerMenuActiveItemId({
+      items,
+      highlightedItemId: null,
+      currentSearchKey: "sample",
+      highlightedSearchKey: null,
+    });
+    expect(active).toBeNull();
+    composerCommandKeyHandler(current)(key, keyEvent(key, false));
+    expect(input.onSelectComposerItem).not.toHaveBeenCalled();
+    expect(submitComposer).not.toHaveBeenCalled();
+    for (const item of items) {
+      composerCommandKeyHandler({ ...current, activeComposerMenuItemRef: { current: item } })(
+        key,
+        keyEvent(key, false),
+      );
+      expect(input.onSelectComposerItem).toHaveBeenLastCalledWith(item);
+    }
+  });
+});
+
+it("binds a single menu result before a different route can replace it", async () => {
+  const { composerSkillReplacement } = await import("../../providerSkillSearch");
+  const { codexSkillToken, matchInlineSkills } = await import("@t3tools/shared/inlineSkills");
+  const skill = { name: "testigo", path: "/local/testigo/SKILL.md", enabled: true };
+  const text = composerSkillReplacement(skill, ProviderDriverKind.make("codex"));
+  expect(text).toBe("$" + codexSkillToken(skill) + " ");
+  expect(Array.from(matchInlineSkills(text, [skill])).map((entry) => entry.skill)).toEqual([skill]);
+  expect(
+    Array.from(matchInlineSkills(text, [{ ...skill, path: "/other/testigo/SKILL.md" }])),
+  ).toEqual([]);
+  expect(composerSkillReplacement(skill, ProviderDriverKind.make("claudeAgent"))).toBe("$testigo ");
 });

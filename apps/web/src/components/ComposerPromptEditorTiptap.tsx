@@ -3,7 +3,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { formatProviderSkillDisplayName, matchesInlineSkill } from "@t3tools/shared/inlineSkills";
 import {
   Extension,
   findChildren,
@@ -502,7 +502,7 @@ function composerSkillMeta(
   name: string,
 ): SkillMeta | null {
   const skill = skills.find(
-    (candidate) => candidate.name === name && isProviderSkillUserInvocable(candidate),
+    (candidate) => matchesInlineSkill(candidate, name) && isProviderSkillUserInvocable(candidate),
   );
   if (!skill) return null;
   const shortDescription = skill.shortDescription?.trim();
@@ -518,7 +518,8 @@ function ComposerSkillNodeView({ node }: NodeViewProps) {
   const skillName = (node.attrs.skillName as string) ?? "";
   const skillDescription = (node.attrs.skillDescription as string | null) ?? null;
   const skill = skills.find(
-    (candidate) => candidate.name === skillName && isProviderSkillUserInvocable(candidate),
+    (candidate) =>
+      matchesInlineSkill(candidate, skillName) && isProviderSkillUserInvocable(candidate),
   );
   // The node outlives a provider switch, so its stored label can be another provider's.
   const skillLabel = skill

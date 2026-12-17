@@ -1,3 +1,4 @@
+import { applyThemePalette, POKEDEX_THEME } from "~/themePalette";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -5,6 +6,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -17,6 +19,7 @@ import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_OFFICE_DEPARTMENTS,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
@@ -29,7 +32,7 @@ import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
@@ -44,6 +47,8 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useDescendantSubagentShells,
+  useQuietThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -58,6 +63,8 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { officeFamilyFixture } from "./office/officeFamily.test-fixtures";
+import { ThreadSubagentsPanel } from "./chat/ThreadSubagentsPanel";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -67,6 +74,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
+vi.mock("./ThreadRouteView", () => ({ useOpenThreadFamily: vi.fn() }));
 vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
@@ -473,7 +481,7 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -583,7 +591,7 @@ describe("sidebar un-settle sweep", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -1193,8 +1201,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1362,11 +1368,6 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
-
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
@@ -1483,3 +1484,454 @@ describe("sidebar thread hover card", () => {
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
   });
 });
+
+it("keeps the office lead above the scroll viewport and opens one team with its chat", async () => {
+  using stack = new DisposableStack();
+  await page.viewport(390, 744);
+  applyThemePalette(POKEDEX_THEME.id, "light");
+  const workspace = project("Developer");
+  const seat = (i: number, title: string, parent?: number): EnvironmentThreadShell => ({
+    ...threadShell(workspace.id, i),
+    title,
+    nestedUnderThreadId: parent == null ? null : ThreadId.make(`thread-${parent}`),
+  });
+  const threads: EnvironmentThreadShell[] = [
+    seat(0, "Ash - Lead"),
+    seat(1, "Pikachu - Engineering", 0),
+    seat(2, "Raichu 1 - Library [Acme]", 1),
+    seat(3, "Raichu 2 - Billing [Developer]", 1),
+    seat(4, "Charmander - Marketing", 0),
+    seat(5, "Charmeleon 1 - Layout [North] [North]", 4),
+    seat(6, "Squirtle - Legal", 0),
+    seat(7, "Raichu 3 - Review [Architecture and international design studio]", 1),
+    { ...seat(8, "Abra - SEO y GEO"), settledOverride: "settled" as const },
+    seat(9, "Ordinary script"),
+    ...[14, 15, 13, 12, 9, 10, 3, 1].map((n, index): EnvironmentThreadShell => ({
+      ...seat(
+        10 + index,
+        `Kadabra ${n} - Review [Studio]`,
+        [9, 0, 1, 4, 8, undefined, 9, undefined][index],
+      ),
+      ...(index === 0 ? { settledOverride: "settled" as const } : {}),
+      ...(index === 4 ? { snoozedUntil: "2099-01-01T00:00:00.000Z" } : {}),
+      ...(index > 5
+        ? {
+            runtime: {
+              status: "running",
+              activeRunId: RunId.make("active-" + n),
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerName: "codex",
+              lastError: null,
+              updatedAt: "2026-06-20T00:05:00.000Z",
+            },
+            latestRun: {
+              runId: RunId.make("active-" + n),
+              status: "running",
+              requestedAt: "2026-06-20T00:00:00.000Z",
+              startedAt: "2026-06-20T00:00:00.000Z",
+              completedAt: null,
+              assistantMessageId: null,
+            },
+          }
+        : {}),
+    })),
+    seat(18, "Mew - Comercial", 0),
+    {
+      ...seat(19, "Mewtwo 2 - Billing [Studio]", 8),
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("active-sales"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    },
+    seat(20, "Wartortle 2 - Review [Studio]", 9),
+    seat(21, "Zubat - Finanzas", 0),
+    { ...seat(22, "Investigate", 9), office: { role: "worker" as const, departmentId: "idi" } },
+    ...Array.from({ length: 28 }, (_, i) => threadShell(workspace.id, i + 23)),
+  ];
+  const keys = threads.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
+  const stored = "t3code:sidebar:collapsed-nests";
+  localStorage.setItem(stored, JSON.stringify([keys[0]]));
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  vi.mocked(useProjects).mockReturnValue([workspace]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        workspace.environmentId,
+        {
+          environment: { capabilities: { office: true } },
+          settings: {
+            ...DEFAULT_CLIENT_SETTINGS,
+            office: { departments: DEFAULT_OFFICE_DEPARTMENTS },
+          },
+        } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  vi.mocked(readThreadShell).mockImplementation(
+    (ref) => threads.find((t) => t.id === ref.threadId) ?? null,
+  );
+  stack.defer(() => {
+    localStorage.removeItem(stored);
+    style.remove();
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(useQuietThreadShells).mockReset();
+    vi.mocked(useServerConfigs).mockReset();
+    vi.mocked(readThreadShell).mockReset();
+  });
+  const root = createRootRoute({
+    component: () => (
+      <SidebarProvider>
+        <div className="flex h-[min(100dvh,46rem)] w-80 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+        <button type="button">Chat area</button>
+      </SidebarProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/" }),
+      createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/local/thread-16"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  await using screen = await render(
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>,
+    { router: false },
+  );
+  const row = (i: number) =>
+    screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[i]}"]:not([inert] *)`)!;
+  await vi.waitFor(() => expect(row(0)).toBeTruthy());
+  expect(row(0).querySelector("[aria-expanded]")).toBeNull();
+  expect(row(1)).toBeTruthy();
+  expect(row(2)).toBeNull();
+  const view = row(1).closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  const top = row(0).getBoundingClientRect().top;
+  expect(view.contains(row(0))).toBe(false);
+  view.scrollTop = view.scrollHeight;
+  expect(view.scrollTop).toBeGreaterThan(0);
+  expect(row(0).getBoundingClientRect().top).toBe(top);
+  view.scrollTop = 0;
+  const click = async (i: number) => {
+    await userEvent.click(row(i));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/local/thread-${i}`));
+  };
+  expect(row(8)).toBeTruthy();
+  const members = [10, 11, 12, 13, 14, 15, 16, 17];
+  const panelKey = JSON.stringify([
+    "t3code:director-panel-open:v1",
+    workspace.environmentId,
+    threads[8]!.id,
+  ]);
+  localStorage.setItem(panelKey, "false");
+  stack.defer(() => localStorage.removeItem(panelKey));
+  const onlyTeam = (director: number | null, team: number[]) => {
+    for (const n of [2, 3, 5, 7, ...members, 19, 20]) {
+      if (!team.includes(n)) expect(row(n), String(n)).toBeNull();
+      else {
+        expect(
+          row(n)?.closest("[data-office-director]")?.getAttribute("data-office-director"),
+        ).toBe(keys[director!]);
+        expect(
+          screen.container.querySelectorAll(`[data-sidebar-row="${keys[n]}"]:not([inert] *)`),
+        ).toHaveLength(1);
+      }
+    }
+    for (const n of [0, 1, 4, 6, 8, 18, 21]) expect(row(n)).toBeTruthy();
+  };
+  onlyTeam(null, []);
+  expect(row(22)).toBeNull();
+  expect(screen.container.querySelector("[data-office-unplaced]")?.textContent).toContain("1");
+
+  await click(8);
+  await vi.waitFor(() => expect(row(17)).toBeTruthy());
+  expect(localStorage.getItem(panelKey)).toBe("true");
+  onlyTeam(8, members);
+  expect(row(9).closest("[data-office-director]")).toBeNull();
+  expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
+  expect(row(17).getBoundingClientRect().top).toBeLessThan(row(16).getBoundingClientRect().top);
+  await page.viewport(390, 744);
+  await click(16);
+  onlyTeam(8, members);
+  await click(18);
+  onlyTeam(18, [19]);
+  await click(6);
+  onlyTeam(6, [20]);
+  await click(8);
+  onlyTeam(8, members);
+  await click(0);
+  await vi.waitFor(() => expect(row(16)).toBeNull());
+  await userEvent.hover(row(1));
+  expect(row(2)).toBeNull();
+  await click(1);
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  const assertRoomLayout = () => {
+    expect(row(7).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      row(4).getBoundingClientRect().top + 0.5,
+    );
+    expect(view.scrollWidth).toBeLessThanOrEqual(view.clientWidth);
+  };
+  assertRoomLayout();
+  const light = getComputedStyle(row(1)).getPropertyValue("--sidebar");
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations === 1)
+      .map((a) => a.finished.catch(() => {})),
+  );
+  assertRoomLayout();
+  expect(row(1).getAttribute("aria-expanded")).toBe("true");
+  await userEvent.hover(screen.getByText("Chat area"));
+  {
+    using _clock = fakeTimers();
+    await act(() => vi.advanceTimersByTime(6_000));
+  }
+  expect(row(2).getAttribute("aria-label")).toContain("Raichu 1 [Acme]");
+  expect(row(2).querySelector("strong")?.textContent).toBe("[Acme]");
+  expect(row(3).getAttribute("aria-label")).not.toContain("Developer");
+  const longProject = row(7).querySelector("strong")!;
+  expect(row(7).getAttribute("aria-label")).toContain(
+    "Raichu 3 [Architecture and international design studio]",
+  );
+  await vi.waitFor(() => expect(longProject.dataset.compact).toMatch(/\S…\]$/u));
+  row(7).focus();
+  await userEvent.keyboard("{ArrowUp}{ArrowDown}");
+  expect(document.activeElement).toBe(row(7));
+  expect(getComputedStyle(longProject.querySelector("bdi")!).display).not.toBe("none");
+  expect(longProject.scrollWidth).toBeLessThanOrEqual(longProject.clientWidth);
+  assertRoomLayout();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull());
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    row(7).blur();
+    const box = row(7).getBoundingClientRect();
+    await cdp().send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + 55, y: box.y + 16 }],
+    });
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/thread-7"));
+    expect(getComputedStyle(longProject.querySelector("bdi")!).display).not.toBe("none");
+    expect(longProject.scrollWidth).toBeLessThanOrEqual(longProject.clientWidth);
+  } finally {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+  // A move ending on another row may also dispatch a click on the shared list.
+  view.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  expect(row(7)).toBeTruthy();
+  await click(4);
+  await click(1);
+  await click(2);
+  await click(3);
+  expect(row(2)).toBeTruthy();
+  await userEvent.click(screen.getByText("Chat area"));
+  await vi.waitFor(() => expect(row(3)).toBeNull());
+  await click(1);
+  await click(4);
+  expect(row(2)).toBeNull();
+  expect(row(5).textContent?.split("North")).toHaveLength(2);
+  await click(0);
+  expect(row(5)).toBeNull();
+  await click(6);
+  onlyTeam(6, [20]);
+  await click(21);
+  expect(row(21).hasAttribute("aria-expanded")).toBe(false);
+  row(1).focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  await userEvent.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(row(2));
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  await vi.waitFor(() => expect(row(2)).toBeNull());
+  expect(document.activeElement).toBe(row(1));
+  await userEvent.keyboard("{ArrowRight}");
+  await vi.waitFor(() => expect(row(2)).toBeTruthy());
+  await userEvent.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(row(2));
+  await userEvent.keyboard("{Home}");
+  expect(document.activeElement).toBe(row(0));
+  await userEvent.keyboard("{Space}");
+  await vi.waitFor(() => expect(row(2)).toBeNull());
+  const closed = () =>
+    expect(row(1).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      row(4).getBoundingClientRect().top + 0.5,
+    );
+  closed();
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations === 1)
+      .map((a) => a.finished.catch(() => {})),
+  );
+  closed();
+  const search = page.getByRole("combobox", { name: "Search threads" });
+  await userEvent.fill(search, "Architecture");
+  await vi.waitFor(() =>
+    expect(document.querySelector("#sidebar-thread-search-results")?.textContent).toContain(
+      "Raichu 3",
+    ),
+  );
+  expect(row(0)).toBeTruthy();
+  const results = document.querySelector<HTMLElement>("#sidebar-thread-search-results")!;
+  expect(results.scrollWidth).toBeLessThanOrEqual(results.clientWidth + 1);
+  expect(results.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(row(1)).toBeTruthy());
+  await page.viewport(728, 860);
+  applyThemePalette(POKEDEX_THEME.id, "dark");
+  document.documentElement.classList.add("dark");
+  try {
+    await click(1);
+    await vi.waitFor(() => expect(row(2)).toBeTruthy());
+    const dark = getComputedStyle(row(1)).getPropertyValue("--sidebar");
+    expect(dark).not.toBe(light);
+    assertRoomLayout();
+  } finally {
+    applyThemePalette(POKEDEX_THEME.id, "light");
+    document.documentElement.classList.remove("dark");
+  }
+});
+
+it.each([
+  ["light", 390],
+  ["dark", 390],
+  ["light", 1440],
+  ["dark", 1440],
+] as const)(
+  "shows only office seats and opens finished descendants from their owner in %s at %i",
+  async (theme, width) => {
+    using stack = new DisposableStack();
+    const narrow = width === 390;
+    await page.viewport(width, narrow ? 844 : 940);
+    applyThemePalette(POKEDEX_THEME.id, theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    const css = document.createElement("style");
+    css.textContent = appCss;
+    document.head.append(css);
+    const fixture = officeFamilyFixture(narrow);
+    const { environment, owner, peer, director, lead, other, all, helpers, family } = fixture;
+    const byId = (id: string) => all.find((t) => t.id === id) ?? null;
+    vi.mocked(useQuietThreadShells).mockReturnValue(all);
+    vi.mocked(useQuietThreadShell).mockImplementation((ref) => (ref ? byId(ref.threadId) : null));
+    vi.mocked(readThreadShell).mockImplementation((ref) => byId(ref.threadId));
+    vi.mocked(useDescendantSubagentShells).mockImplementation((ref) =>
+      ref?.threadId === owner.id ? family.map((t) => t.source) : [],
+    );
+    vi.mocked(useProjects).mockReturnValue([project("Office")]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          environment,
+          {
+            environment: { capabilities: { office: true } },
+            settings: {
+              ...DEFAULT_CLIENT_SETTINGS,
+              office: { departments: DEFAULT_OFFICE_DEPARTMENTS },
+            },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      css.remove();
+      document.documentElement.classList.remove("dark");
+      applyThemePalette(POKEDEX_THEME.id, "light");
+      for (const mock of [
+        useQuietThreadShells,
+        useQuietThreadShell,
+        readThreadShell,
+        useDescendantSubagentShells,
+        useProjects,
+        useServerConfigs,
+      ])
+        vi.mocked(mock).mockReset();
+    });
+    const root = createRootRoute({
+      component: function OfficeFixture() {
+        const path = useRouterState({ select: (s) => s.location.pathname });
+        const inside = path === "/local/owner";
+        return (
+          <SidebarProvider>
+            <div hidden={inside && narrow} className="h-dvh w-80 shrink-0 overflow-hidden">
+              <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+            </div>
+            {inside && (
+              <div className="h-dvh w-full max-w-md min-w-0">
+                <ThreadSubagentsPanel threadRef={scopeThreadRef(environment, owner.id)} />
+              </div>
+            )}
+          </SidebarProvider>
+        );
+      },
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      disableGlobalCatchBoundary: true,
+    });
+    await using screen = await render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+      { router: false },
+    );
+    const row = (thread: typeof owner) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(environment, thread.id))}"]:not([inert] *)`,
+      );
+    const onlySeats = () => expect(helpers.filter((t) => row(t)).map((t) => t.id)).toEqual([]);
+    await vi.waitFor(() => expect(row(lead)).toBeTruthy());
+    expect(row(owner)).toBeNull();
+    onlySeats();
+    await userEvent.click(row(director)!);
+    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    expect(row(peer)).toBeTruthy();
+    onlySeats();
+    expect(all.filter((t) => row(t)).map((t) => t.id)).toEqual(fixture.seats.map((t) => t.id));
+    const finder = page.getByRole("combobox", { name: "Search threads" });
+    await userEvent.fill(finder, "Review");
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelectorAll("#sidebar-thread-search-results [role=option]"),
+      ).toHaveLength(2),
+    );
+    onlySeats();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(row(other)).toBeTruthy());
+    await userEvent.click(row(other)!);
+    await vi.waitFor(() => expect(row(owner)).toBeNull());
+    await userEvent.click(row(director)!);
+    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    await userEvent.click(row(owner)!);
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll("[data-subagent-panel-row]")).toHaveLength(
+        family.length,
+      ),
+    );
+    onlySeats();
+    const result = screen.container.querySelector<HTMLElement>(
+      '[data-subagent-panel-row="step-0"]',
+    )!;
+    expect(result.textContent).toContain("Result step-0");
+    result.scrollIntoView({ block: "center" });
+    const open = result.querySelector<HTMLButtonElement>('[aria-label="Open in main view"]')!;
+    open.focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/step-0"));
+    onlySeats();
+  },
+);

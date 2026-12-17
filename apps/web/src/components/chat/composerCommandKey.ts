@@ -1,3 +1,4 @@
+import { defaultComposerMenuItem } from "./composerMenuHighlight";
 import type { ChatComposerProps } from "./ChatComposer";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
@@ -274,7 +275,6 @@ export function composerCommandKeyHandler(input: {
         (submissionIntent === "foreground" && !event.metaKey && !event.ctrlKey))
     ) {
       const currentItems = composerMenuItemsRef.current;
-      const selectedItem = activeComposerMenuItemRef.current ?? currentItems[0];
       if (
         (key === "ArrowDown" || key === "ArrowUp") &&
         currentItems.length > 0 &&
@@ -285,8 +285,9 @@ export function composerCommandKeyHandler(input: {
         nudgeComposerMenuHighlight(key);
         return true;
       }
-      if ((key === "Enter" || key === "Tab") && selectedItem) {
-        onSelectComposerItem(selectedItem);
+      if ((key === "Enter" || key === "Tab") && currentItems.length > 0) {
+        const selected = activeComposerMenuItemRef.current ?? defaultComposerMenuItem(currentItems);
+        if (selected && currentItems.includes(selected)) onSelectComposerItem(selected);
         return true;
       }
     }

@@ -1,3 +1,4 @@
+import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -341,6 +342,19 @@ export function scopeProject(
 
 export type PendingSubagentRequest = "approval" | "user_input";
 
+/** Execution children can inherit their launcher's seat. An assigned MCP worker
+ * can also have a subagent lineage, even after its original launcher disappears. */
+export function isOfficeAuxiliary(thread: OrchestrationV2ThreadShell): boolean {
+  return (
+    isProviderNativeSubagentThread(thread) ||
+    thread.lineage.workflowStep === true ||
+    thread.workflowRun != null ||
+    thread.lineage.sideChat === true ||
+    thread.delegatedFrom != null ||
+    (thread.lineage.relationshipToParent === "subagent" && thread.office == null)
+  );
+}
+
 export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
@@ -461,7 +475,12 @@ export function presentThreadShell(
       : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
     ...(thread.group ? { group: thread.group } : {}),
     ...(thread.nestedUnderThreadId ? { nestedUnderThreadId: thread.nestedUnderThreadId } : {}),
-    ...(thread.office === undefined ? {} : { office: thread.office }),
+    // Keep the full source for the owning thread and its history.
+    ...(isOfficeAuxiliary(thread)
+      ? { office: null }
+      : thread.office === undefined
+        ? {}
+        : { office: thread.office }),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),

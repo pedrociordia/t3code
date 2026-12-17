@@ -8,7 +8,7 @@ import {
 } from "@t3tools/shared/officeIdentity";
 
 import { officeIdentityOfThread, officeThreads } from "../../lib/office";
-import { officeStanding, timeOf } from "./officePage.logic";
+import { byOfficeTitle, officeRank, officeStanding, timeOf } from "./officePage.logic";
 
 export interface DirectorPanelMember {
   readonly thread: EnvironmentThreadShell;
@@ -42,9 +42,8 @@ export interface DirectorPanelDepartment {
 const newestFirst = (left: DirectorPanelRow, right: DirectorPanelRow) =>
   timeOf(right.at) - timeOf(left.at);
 
-const titleOrder = new Intl.Collator(undefined, { numeric: true });
-const byTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
-  titleOrder.compare(left.title, right.title);
+const byRankThenTitle = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
+  officeRank(left) - officeRank(right) || byOfficeTitle(left, right);
 
 /** The rooms a thread answers for: a director's own, or every one for the trainer. */
 function roomsOf(
@@ -62,13 +61,18 @@ function roomsOf(
             {
               department,
               directors,
-              people: [...(leading ? directors : []), ...workers.toSorted(byTitle)],
+              people: [...(leading ? directors : []), ...workers.toSorted(byRankThenTitle)],
             },
           ]
         : [],
     ),
   };
 }
+
+const roomRank = ({ people }: { readonly people: ReadonlyArray<EnvironmentThreadShell> }) =>
+  Math.min(...people.map(officeRank));
+const byRoomRank = (left: Parameters<typeof roomRank>[0], right: Parameters<typeof roomRank>[0]) =>
+  roomRank(left) - roomRank(right) || 0;
 
 /** What a director's team waits on, does and last finished, from what each one last reported. */
 export function directorPanelData(
@@ -111,7 +115,7 @@ export function directorPanelData(
     doing,
     done,
     departments: leading
-      ? rooms.flatMap(({ department, directors, people }) => {
+      ? rooms.toSorted(byRoomRank).flatMap(({ department, directors, people }) => {
           if (people.length === 0) return [];
           const ids = new Set(people.map(({ id }) => id));
           const here = (row: DirectorPanelMember) => ids.has(row.thread.id);

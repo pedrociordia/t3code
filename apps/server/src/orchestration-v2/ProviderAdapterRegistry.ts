@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { pendingChoice } from "../provider/CodexAccountChoice.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -107,6 +108,14 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
                     if (refused) return yield* refused;
                   }
                   if (!auth) return yield* adapter.openSession(input);
+                  if (
+                    yield* pendingChoice.get(auth)?.isChangingCredentials ?? Effect.succeed(false)
+                  )
+                    return yield* new ProviderSetupError({
+                      instanceId,
+                      operation: "session",
+                      detail: "Finish choosing this Codex account first.",
+                    });
                   const binding = auth.credentialBinding;
                   const related = binding
                     ? (yield* instances.listInstances).filter(

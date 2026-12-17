@@ -167,7 +167,12 @@ it.effect("coalesces a slow shell subscriber by identity and location in sequenc
 );
 
 function shellFixture(overrides: Partial<OrchestrationV2ThreadShell>): OrchestrationV2ThreadShell {
-  return { id: "thread-a", archivedAt: null, ...overrides } as OrchestrationV2ThreadShell;
+  return {
+    id: "thread-a",
+    title: "Ordinary",
+    archivedAt: null,
+    ...overrides,
+  } as OrchestrationV2ThreadShell;
 }
 
 describe("omitIdleSubagentShells", () => {
@@ -479,7 +484,21 @@ describe("omitOlderSettledShells", () => {
           title: "Raichu 2 - Panel",
         };
         const old = row("old", 30);
-        const all = [...newest, old, remoteParent, remoteChildParent, idleChild, officeAgent];
+        const officeRows = [
+          row("head", 41, { title: "Ash - Lead" }),
+          row("director", 42, { title: "Abra - SEO y GEO" }),
+          row("seat", 43, { title: "Renamed", office: { role: "worker", departmentId: "seo" } }),
+          row("legacy", 44, { title: "Kadabra 5 - Test [Studio]" }),
+        ];
+        const all = [
+          ...newest,
+          old,
+          ...officeRows,
+          remoteParent,
+          remoteChildParent,
+          idleChild,
+          officeAgent,
+        ];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -489,7 +508,7 @@ describe("omitOlderSettledShells", () => {
               snoozedUntil: null,
               mayBeLive: false,
               hasRemoteTasks: thread.id.startsWith("remote-"),
-              isOfficeAgent: thread.id === "office-agent",
+              isOfficeAgent: thread.id === "office-agent" || officeRows.includes(thread),
             })),
           ),
           readThreads: (threadIds) =>
@@ -507,11 +526,12 @@ describe("omitOlderSettledShells", () => {
         });
         expect(snapshot.threads.map((thread) => thread.id)).toEqual([
           ...newest.map((thread) => thread.id),
+          ...officeRows.map((thread) => thread.id),
           "remote-parent",
           "remote-child-parent",
           "office-agent",
         ]);
-        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 2 }]);
+        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 6 }]);
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });

@@ -14,14 +14,28 @@ export const OfficeDepartmentId = TrimmedNonEmptyString.check(
 export type OfficeDepartmentId = typeof OfficeDepartmentId.Type;
 
 /** The lead belongs to no department. */
+/** Replaces the skills of the department, or of the lead. Absent, the seat follows those. */
+const seatSkills = Schema.optionalKey(Schema.Array(TrimmedNonEmptyString));
+
 export const OfficeSeat = Schema.Union([
-  Schema.Struct({ role: Schema.Literal("lead") }),
+  Schema.Struct({ role: Schema.Literal("lead"), skills: seatSkills }),
   Schema.Struct({
     role: Schema.Literals(["director", "worker"]),
     departmentId: OfficeDepartmentId,
+    skills: seatSkills,
   }),
 ]);
 export type OfficeSeat = typeof OfficeSeat.Type;
+
+const sameSkills = (
+  left: ReadonlyArray<string> | undefined,
+  right: ReadonlyArray<string> | undefined,
+): boolean =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    left.length === right.length &&
+    left.every((skill, index) => skill === right[index]));
 
 /** `null` is a plain thread by choice; `undefined` one whose title still decides. They differ. */
 export const sameOfficeSeat = (
@@ -32,7 +46,8 @@ export const sameOfficeSeat = (
   (left != null &&
     right != null &&
     left.role === right.role &&
-    (left.role === "lead" || right.role === "lead" || left.departmentId === right.departmentId));
+    (left.role === "lead" || right.role === "lead" || left.departmentId === right.departmentId) &&
+    sameSkills(left.skills, right.skills));
 
 /** What someone picks for a thread. Its title, number and superior are worked out from the office. */
 export const OfficeSeatRequest = Schema.Struct({
@@ -41,6 +56,8 @@ export const OfficeSeatRequest = Schema.Struct({
   species: Schema.optional(Schema.String),
   task: Schema.optional(Schema.String),
   customer: Schema.optional(Schema.NullOr(Schema.String)),
+  /** `null` goes back to the skills of the department, or of the lead. */
+  skills: Schema.optional(Schema.NullOr(Schema.Array(TrimmedNonEmptyString))),
 });
 export type OfficeSeatRequest = typeof OfficeSeatRequest.Type;
 

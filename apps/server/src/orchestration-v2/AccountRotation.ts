@@ -27,26 +27,67 @@ export type AccountRotationCandidate = Pick<
   | "auth"
   | "continuation"
   | "usageLimits"
->;
+> &
+  Partial<Pick<ServerProvider, "models" | "modelsRetained">>;
 
-function hasUsageData(limits: ServerProvider["usageLimits"]): boolean {
-  return (
-    limits !== undefined &&
-    limits.windows.length > 0 &&
-    limits.needsUsageAccess === undefined &&
-    limits.unavailable === undefined
-  );
+// Two refresh intervals. A missed probe must not turn old bars into available capacity.
+const CODEX_MAX_AGE_MS = 120_000;
+
+function measuredUsage(candidate: AccountRotationCandidate, model: string, now: number) {
+  const limits = candidate.usageLimits;
+  if (!limits || limits.needsUsageAccess !== undefined || limits.unavailable !== undefined)
+    return undefined;
+  if (candidate.driver === "codex") {
+    const age = now - Date.parse(limits.checkedAt);
+    if (
+      !Number.isFinite(age) ||
+      age < 0 ||
+      age > CODEX_MAX_AGE_MS ||
+      candidate.auth.subscriptionSharing ||
+      candidate.auth.type !== "chatgpt" ||
+      candidate.auth.status !== "authenticated" ||
+      !candidate.auth.email?.trim()
+    )
+      return undefined;
+    // The pair of plan meters must both apply. A monthly credit cap is not a plan window.
+    for (const id of ["primary", "secondary"]) {
+      const meter = limits.windows.find((w) => w.id === id);
+      if (
+        !meter ||
+        meter.kind !== (id === "primary" ? "session" : "weekly") ||
+        !meter.resetsAt ||
+        !(Date.parse(meter.resetsAt) > now) ||
+        !Number.isFinite(meter.usedPercent) ||
+        meter.usedPercent < 0 ||
+        !fullestUsageWindow({ ...limits, windows: [meter] }, model, now)
+      )
+        return undefined;
+    }
+  }
+  const percent = fullestUsageWindow(limits, model, now)?.usedPercent;
+  return percent !== undefined && Number.isFinite(percent) && percent >= 0 ? percent : undefined;
 }
 
-/** Without live bars an account would read as 0% used and keep the thread. */
-function canTakeTurn(candidate: AccountRotationCandidate): boolean {
+function canTakeTurn(
+  candidate: AccountRotationCandidate,
+  current: AccountRotationCandidate,
+  model: string,
+): boolean {
+  if (
+    candidate.driver === "codex" &&
+    (candidate.auth.email?.trim().toLowerCase() === current.auth.email?.trim().toLowerCase() ||
+      candidate.modelsRetained ||
+      !candidate.models?.some(
+        (m) => !m.isCustom && (m.slug === model || m.aliases?.includes(model)),
+      ))
+  )
+    return false;
   return (
     candidate.enabled &&
     candidate.installed &&
     isProviderAvailable(candidate) &&
     (candidate.status === "ready" || candidate.status === "warning") &&
-    candidate.auth.status === "authenticated" &&
-    hasUsageData(candidate.usageLimits)
+    candidate.auth.status === "authenticated"
   );
 }
 
@@ -58,6 +99,7 @@ export function accountRotationTarget(input: {
   readonly nowMs: number;
   /** Accounts that just refused a turn; their bars can still read below the threshold. */
   readonly limited?: ReadonlySet<ProviderInstanceId>;
+  readonly busy?: "pending" | "running";
 }): ProviderInstanceId | undefined {
   const { settings, selection, nowMs, limited } = input;
   if (!settings.enabled) return undefined;
@@ -68,27 +110,27 @@ export function accountRotationTarget(input: {
   const current = byId.get(selection.instanceId);
   const groupKey = current?.continuation?.groupKey;
   if (current === undefined || groupKey === undefined) return undefined;
-  const belowThreshold = (candidate: AccountRotationCandidate) =>
-    (fullestUsageWindow(candidate.usageLimits, selection.model, nowMs)?.usedPercent ?? 0) <
-    settings.thresholdPercent;
+  const used = measuredUsage(current, selection.model, nowMs);
+  // Never replay a refused Codex action, or move past a hard provider limit.
   if (
-    limited?.has(current.instanceId) !== true &&
-    (!hasUsageData(current.usageLimits) || belowThreshold(current))
-  ) {
+    current.driver === "codex" &&
+    (input.busy !== undefined || limited !== undefined || used === undefined || used >= 100)
+  )
     return undefined;
-  }
+  if (!limited?.has(current.instanceId) && (used === undefined || used < settings.thresholdPercent))
+    return undefined;
   for (let step = 1; step < order.length; step += 1) {
     const candidate = byId.get(order[(start + step) % order.length]!);
     if (
       candidate !== undefined &&
       candidate.instanceId !== current.instanceId &&
       limited?.has(candidate.instanceId) !== true &&
-      canTakeTurn(candidate) &&
+      canTakeTurn(candidate, current, selection.model) &&
       candidate.driver === current.driver &&
-      candidate.continuation?.groupKey === groupKey &&
-      belowThreshold(candidate)
+      candidate.continuation?.groupKey === groupKey
     ) {
-      return candidate.instanceId;
+      const usage = measuredUsage(candidate, selection.model, nowMs);
+      if (usage !== undefined && usage < settings.thresholdPercent) return candidate.instanceId;
     }
   }
   return undefined;
@@ -100,7 +142,10 @@ export interface AccountRotationShape {
     readonly selection: ModelSelection;
     readonly projectId: ProjectId;
     readonly limited?: ReadonlySet<ProviderInstanceId>;
+    readonly busy?: "pending" | "running";
   }) => Effect.Effect<ModelSelection>;
+  /** Reads an account's usage again; a failed read leaves its last bars. */
+  readonly refreshUsage: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
 }
 
 export class AccountRotation extends Context.Service<AccountRotation, AccountRotationShape>()(
@@ -117,6 +162,7 @@ export const layer = Layer.effect(
         selection,
         projectId,
         limited,
+        busy,
       }) {
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.orElseSucceed(() => undefined),
@@ -149,8 +195,20 @@ export const layer = Layer.effect(
           candidates: candidates.flat(),
           nowMs: DateTime.toEpochMillis(yield* DateTime.now),
           ...(limited === undefined ? {} : { limited }),
+          ...(busy ? { busy } : {}),
         });
         return target === undefined ? selection : { ...selection, instanceId: target };
+      }),
+      refreshUsage: Effect.fn("AccountRotation.refreshUsage")(function* (instanceId) {
+        const instance = yield* instances.getInstance(instanceId);
+        yield* (instance?.snapshot.refreshUsage?.() ?? Effect.void).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.account-rotation.refresh-failed", {
+              instanceId,
+              cause,
+            }),
+          ),
+        );
       }),
     });
   }),

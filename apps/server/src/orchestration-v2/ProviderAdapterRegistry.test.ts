@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { pendingChoice } from "../provider/CodexAccountChoice.ts";
 import type { ProviderAuthController } from "../provider/ProviderAuthService.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -141,4 +142,61 @@ it.effect(
       assert.instanceOf(error, ProviderAdapter.ProviderAdapterOpenSessionError);
       assert.instanceOf(error.cause, ProviderSetupError);
     }),
+);
+
+it.effect("only reserves the secondary while a separate Codex sign-in is pending", () =>
+  Effect.gen(function* () {
+    const unused = () => Effect.die("unexpected auth operation");
+    const shared: ProviderAuthController = {
+      credentialBinding: { owner: "provider", key: "codex:/shared" },
+      isChangingCredentials: Effect.succeed(false),
+      start: unused,
+      complete: unused,
+      cancel: unused,
+      logout: unused,
+      subscribe: () => Stream.empty,
+    };
+    const opens: ProviderInstanceId[] = [];
+    const secondary = { ...shared };
+    const pair = instances.map((instance, index) => ({
+      ...instance,
+      auth: index === 0 ? shared : secondary,
+      orchestrationAdapter: {
+        ...makeAdapter(instance.instanceId),
+        openSession: () =>
+          Effect.sync(() => {
+            opens.push(instance.instanceId);
+            return {} as never;
+          }),
+      },
+    }));
+    let choosing = true;
+    pendingChoice.set(secondary, { ...shared, isChangingCredentials: Effect.sync(() => choosing) });
+    const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
+      Effect.provide(layerRegistry.pipe(Layer.provide(providerInstanceRegistryLayer(pair)))),
+    );
+    const use = (id: ProviderInstanceId) =>
+      Effect.gen(function* () {
+        const adapter = yield* registry.get(id);
+        return yield* adapter
+          .openSession({
+            threadId: ThreadId.make("same-chat"),
+            providerSessionId: ProviderSessionId.make("synthetic-session"),
+            modelSelection: { instanceId: id, model: "test-model" },
+            runtimePolicy: {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: "/workspace",
+            },
+          })
+          .pipe(Effect.exit);
+      });
+    assert.isTrue(Exit.isSuccess(yield* use(personalId)));
+    assert.isTrue(Exit.isFailure(yield* use(workId)));
+    assert.deepEqual(opens, [personalId]);
+    choosing = false;
+    assert.isTrue(Exit.isSuccess(yield* use(workId)));
+    assert.isTrue(Exit.isSuccess(yield* use(personalId)));
+    assert.deepEqual(opens, [personalId, workId, personalId]);
+  }),
 );

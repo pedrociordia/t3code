@@ -1,7 +1,11 @@
+import { applyThemePalette, POKEDEX_THEME } from "~/themePalette";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  NodeId,
+  RuntimeRequestId,
+  TurnItemId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -1114,4 +1118,297 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+});
+
+import appCss from "../index.css?inline";
+it("keeps all office controls available across reports, chat changes and empty panels", async () => {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  const source = threadWithHistory("detail", 5);
+  const message = "He revisado las dos propuestas. ¿Quieres que prepare la versión para el equipo?";
+  const thread = {
+    ...source,
+    title: "Pikachu - Desarrollo",
+    items: source.items.map((item) =>
+      item.type === "user_message"
+        ? {
+            ...item,
+            createdBy: "agent" as const,
+            creationSource: "mcp" as const,
+            senderThreadId: ThreadId.make(item.ordinal === 6 ? "empty-red" : "worker0"),
+            text: message + "\n\nEl informe incluye las dos alternativas.",
+          }
+        : item,
+    ),
+  };
+  const ask = "¿Autorizas la revisión de la propuesta local?";
+  const report =
+    "## Informe de la revisión\n\n" +
+    "Prueba con contenido de ejemplo. La copia sigue aislada y conserva las decisiones anteriores.\n\n".repeat(
+      34,
+    ) +
+    ask;
+  const workers = Array.from({ length: 17 }, (_, i) => ({
+    ...threadWithHistory("worker" + i, 1),
+    title: "Raichu " + (i + 1) + " - Comprobar la propuesta [Proyecto de muestra]",
+    ...(i === 0
+      ? { officeReport: { text: report, needsUser: [ask], at: thread.runs[0]!.requestedAt } }
+      : {}),
+    ...(i > 8 ? { providerSubagentOf: thread.id } : {}),
+  }));
+  const input = {
+    ...threadWithHistory("input", 1),
+    title: "Raichu 2 - Verificar permisos [Proyecto de muestra]",
+  };
+  const question =
+    "¿Qué alcance autorizas para el informe? " +
+    "Se conservará la versión anterior hasta que elijas una opción. ".repeat(9) +
+    "Fin de la petición.";
+  const requestId = RuntimeRequestId.make("input-report");
+  const createdAt = thread.runs[0]!.requestedAt;
+  const nodeId = NodeId.make("input-node");
+  const summary = { id: requestId, kind: "user_input" as const, createdAt };
+  const inputThread = {
+    ...input,
+    pendingRuntimeRequest: summary,
+    runtimeRequests: [
+      {
+        ...summary,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        status: "pending" as const,
+        responseCapability: { type: "message" as const },
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...input.items,
+      {
+        id: TurnItemId.make("input-item"),
+        threadId: input.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 9,
+        status: "completed" as const,
+        title: null,
+        startedAt: createdAt,
+        completedAt: createdAt,
+        updatedAt: createdAt,
+        type: "user_input_request" as const,
+        requestId,
+        questions: [
+          {
+            id: "scope",
+            header: "Revisión",
+            question,
+            options: [{ label: "Solo lectura", description: "Sin cambios" }],
+            multiSelect: false,
+          },
+        ],
+      },
+    ],
+    officeReport: { text: "Informe anterior", needsUser: ["Registro antiguo"], at: createdAt },
+  };
+  const other = { ...threadWithHistory("empty-red", 0), title: "Charmander - Marketing" };
+  const key = (id: string) => JSON.stringify(["t3code:director-panel-open:v1", ENVIRONMENT_ID, id]);
+  window.localStorage.setItem(key(thread.id), "true");
+  window.localStorage.setItem(key(other.id), "false");
+  using _environment = installFakeEnvironment(
+    [thread, other, ...workers.filter((_, i) => i !== 1), inputThread],
+    { office: true },
+  );
+  await page.viewport(1440, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await vi.waitFor(() => expect(document.querySelector("section.bg-pokedex-shell")).toBeTruthy());
+  for (const width of [1440, 390]) {
+    await page.viewport(width, width === 390 ? 620 : 900);
+    applyThemePalette(POKEDEX_THEME.id, width === 390 ? "dark" : "light");
+    document.documentElement.classList.toggle("dark", width === 390);
+    const section = document.querySelector("section.bg-pokedex-shell")!;
+
+    const info = await vi.waitFor(() => {
+      const el = Array.from(
+        section.querySelectorAll<HTMLButtonElement>('button[aria-label="About Raichu 1"]'),
+      ).find((b) => b.offsetWidth > 0);
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    info.focus();
+    await userEvent.keyboard("{Enter}");
+    const popup = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-slot=popover-popup]");
+      expect(el?.textContent).toContain(ask);
+      return el!;
+    });
+    await vi.waitFor(() => expect(popup.getBoundingClientRect().width).toBeGreaterThan(120));
+    await document.fonts.ready;
+    await Promise.all(
+      popup
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getTiming().iterations === 1)
+        .map((a) => a.finished.catch(() => {})),
+    );
+    const rect = popup.getBoundingClientRect();
+    expect(rect.width).toBeGreaterThan(width === 390 ? 340 : 760);
+    expect(rect.height).toBeGreaterThan(width === 390 ? 480 : 690);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(width);
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(section.querySelector("dd")?.textContent).toBe("9");
+    const content = popup.querySelector<HTMLElement>("[role=region]")!;
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth + 1);
+    content.focus();
+    await userEvent.keyboard("{End}");
+    await vi.waitFor(() => expect(content.scrollTop).toBeGreaterThan(0));
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.querySelector("[data-slot=popover-popup]")).toBeNull());
+    expect(document.activeElement).toBe(info);
+  }
+  const route = async (id: string, name: string, expected: boolean) => {
+    await router.navigate({ href: `/${ENVIRONMENT_ID}/${id}` });
+    return vi.waitFor(() => {
+      const b = document.querySelector<HTMLButtonElement>(
+        "section.bg-pokedex-shell > button[aria-expanded]",
+      );
+      expect(b?.getAttribute("aria-label")).toContain(name);
+      expect(b?.getAttribute("aria-expanded")).toBe(String(expected));
+      return b!;
+    });
+  };
+  for (const start of [true, false]) {
+    const first = start ? thread : other,
+      second = start ? other : thread;
+    const name = start ? "Pikachu" : "Charmander",
+      otherName = start ? "Charmander" : "Pikachu";
+    const b = await route(first.id, name, start);
+    for (const expanded of [!start, start]) {
+      b.focus();
+      await userEvent.keyboard(expanded ? "{Enter}" : " ");
+      await vi.waitFor(() => expect(b.getAttribute("aria-expanded")).toBe(String(expanded)));
+      expect(window.localStorage.getItem(key(first.id))).toBe(String(expanded));
+    }
+    await route(second.id, otherName, !start);
+    await route(first.id, name, start);
+  }
+  await route(thread.id, "Pikachu", true);
+  const info = await vi.waitFor(() => {
+    const el = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('button[aria-label="About Raichu 2"]'),
+    ).find((b) => b.offsetWidth > 0);
+    expect(el).toBeTruthy();
+    return el!;
+  });
+  info.focus();
+  await userEvent.keyboard("{Enter}");
+  const pending = await vi.waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-slot=popover-popup]");
+    expect(el?.textContent).toContain(question);
+    return el!;
+  });
+  expect(pending.textContent).not.toContain("Registro antiguo");
+  expect(pending.textContent).not.toContain("Reply");
+  for (const width of [390, 1440, 390]) {
+    await page.viewport(width, width === 390 ? 620 : 900);
+    applyThemePalette(POKEDEX_THEME.id, width === 390 ? "dark" : "light");
+    document.documentElement.classList.toggle("dark", width === 390);
+    await vi.waitFor(() => {
+      const r = pending.getBoundingClientRect();
+      expect(r.width).toBeGreaterThan(width === 390 ? 330 : 760);
+      expect(r.right).toBeLessThanOrEqual(width);
+      expect(r.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+    });
+    await expect.element(page.getByRole("link", { name: "Answer in chat" })).toBeVisible();
+    const scroll = pending.querySelector<HTMLElement>("[role=region]")!;
+    const line = scroll.querySelector<HTMLElement>("li")!;
+    expect(line.textContent).toBe(question);
+    scroll.scrollTop = Math.max(
+      0,
+      line.getBoundingClientRect().bottom -
+        scroll.getBoundingClientRect().bottom +
+        scroll.scrollTop +
+        2,
+    );
+    await vi.waitFor(() =>
+      expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        scroll.getBoundingClientRect().bottom + 1,
+      ),
+    );
+    expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
+  }
+  await page.getByRole("link", { name: "Answer in chat" }).click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(input.id));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Solo lectura"));
+  await page.viewport(1440, 900);
+  for (const member of [input, thread]) {
+    if (member === thread) await route(thread.id, "Pikachu", true);
+    const config = page.getByRole("button", { name: "Set up this agent" });
+    await expect.element(config).toBeVisible();
+    await config.click();
+    const search = page.getByRole("searchbox", { name: "Search skills or type a name" });
+    await expect.element(search).toBeVisible();
+    await userEvent.fill(search, "demo-read");
+    await userEvent.keyboard("{Enter}");
+    const remove = page.getByRole("button", { name: "Remove the skill demo-read" });
+    await expect.element(remove).toBeVisible();
+    await remove.click();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.querySelector('[aria-label="Search skills or type a name"]')).toBeNull(),
+    );
+  }
+  const last = await route(thread.id, "Pikachu", true);
+  const body = document.getElementById(last.getAttribute("aria-controls")!)!;
+  body.focus();
+  body.scrollTop = body.scrollHeight;
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(last.getAttribute("aria-expanded")).toBe("false"));
+  expect(document.activeElement).toBe(last);
+  for (const width of [1440, 390]) {
+    await page.viewport(width, width === 390 ? 760 : 900);
+    applyThemePalette(POKEDEX_THEME.id, width === 390 ? "dark" : "light");
+    document.documentElement.classList.toggle("dark", width === 390);
+    const card = await vi.waitFor(() => {
+      const el = Array.from(
+        document.querySelectorAll<HTMLButtonElement>("[data-agent-message]"),
+      ).findLast((m) => m.textContent?.includes("Raichu 1"));
+      expect(el?.querySelector("[data-receiver]")?.textContent).toContain("Pikachu");
+      expect(el?.querySelector("[data-sender]")?.textContent).toContain("Proyecto de muestra");
+      expect(el?.textContent).toContain(message);
+      return el!;
+    });
+    card.scrollIntoView({ block: "center" });
+    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    const who = card.querySelector("[data-sender]")!.getBoundingClientRect();
+    const to = card.querySelector("[data-receiver]")!.getBoundingClientRect();
+    expect(who.right).toBeLessThanOrEqual(to.left);
+    card.focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(card.getAttribute("aria-expanded")).toBe("true"));
+    expect(card.closest("[data-user-message-bubble]")?.textContent).toContain("El informe incluye");
+    await userEvent.keyboard(" ");
+    await vi.waitFor(() => expect(card.getAttribute("aria-expanded")).toBe("false"));
+  }
+  document.documentElement.classList.remove("dark");
+  window.localStorage.removeItem(key(thread.id));
+  window.localStorage.removeItem(key(other.id));
+  style.remove();
 });

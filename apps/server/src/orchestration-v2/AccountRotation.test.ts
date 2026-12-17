@@ -142,3 +142,113 @@ it("does nothing when off or when the thread's account is not listed", () => {
   assert.strictEqual(target(accounts, first, { enabled: false }), undefined);
   assert.strictEqual(target(accounts, first, { instanceIds: [second, third] }), undefined);
 });
+
+const codex = (
+  id: ProviderInstanceId,
+  session: number,
+  weekly: number,
+  patch: Partial<AccountRotationCandidate> = {},
+) =>
+  account(id, session, {
+    driver: ProviderDriverKind.make("codex"),
+    continuation: { groupKey: "codex:home:/test" },
+    auth: { status: "authenticated", type: "chatgpt", email: id + "@example.test" },
+    models: [{ slug: "model-test", name: "Test", capabilities: null, isCustom: false }],
+    usageLimits: {
+      checkedAt: "2026-12-15T11:59:00.000Z",
+      windows: [
+        {
+          id: "primary",
+          label: "5h",
+          kind: "session",
+          usedPercent: session,
+          resetsAt: "2026-12-15T13:00:00.000Z",
+        },
+        {
+          id: "secondary",
+          label: "Week",
+          kind: "weekly",
+          usedPercent: weekly,
+          resetsAt: "2026-12-16T12:00:00.000Z",
+        },
+      ],
+    },
+    ...patch,
+  });
+const choose = (from: AccountRotationCandidate, to: AccountRotationCandidate) =>
+  accountRotationTarget({
+    settings,
+    selection: { instanceId: from.instanceId, model: "model-test" },
+    candidates: [from, to],
+    nowMs,
+  });
+
+it("can move between two distinct Codex accounts at 90 percent and back at a later boundary", () => {
+  assert.strictEqual(choose(codex(first, 89, 89), codex(second, 1, 1)), undefined);
+  assert.strictEqual(choose(codex(first, 90, 5), codex(second, 89, 89)), second);
+  assert.strictEqual(choose(codex(second, 5, 90), codex(first, 0, 1)), first);
+  assert.strictEqual(choose(codex(first, 91, 5), codex(second, 0, 90)), undefined);
+  assert.strictEqual(choose(codex(first, 91, 5), account(second, 0)), undefined);
+});
+it.each([
+  ["expired", { resetsAt: "2026-12-15T12:00:00.000Z" }],
+  ["unparseable", { resetsAt: "bad" }],
+  ["wrong model", { modelIds: ["other"] }],
+  ["wrong vendor", { providerIds: ["other"] }],
+  ["not measured", { usedPercent: NaN }],
+] as const)("does not mistake %s limits for free capacity", (_reason, patch) => {
+  const next = codex(second, 1, 1);
+  const limits = next.usageLimits!;
+  assert.strictEqual(
+    choose(codex(first, 90, 1), {
+      ...next,
+      usageLimits: { ...limits, windows: limits.windows.map((w) => ({ ...w, ...patch })) },
+    }),
+    undefined,
+  );
+});
+it("requires a fresh supported model and a different verified CLI account", () => {
+  const from = codex(first, 90, 1);
+  const to = codex(second, 1, 1);
+  for (const patch of [
+    { models: [] },
+    { modelsRetained: true },
+    { auth: from.auth },
+    { auth: { status: "authenticated" as const } },
+    { auth: { ...to.auth, subscriptionSharing: true } },
+    { usageLimits: { ...to.usageLimits!, checkedAt: "2026-12-15T11:00:00.000Z" } },
+    { usageLimits: { ...to.usageLimits!, windows: to.usageLimits!.windows.slice(1) } },
+  ])
+    assert.strictEqual(choose(from, { ...to, ...patch }), undefined);
+});
+
+it("never interrupts a Codex run, resends a refused action or treats a hard block as a new turn", () => {
+  for (const limited of [new Set<ProviderInstanceId>(), new Set([first])]) {
+    assert.strictEqual(
+      accountRotationTarget({
+        settings,
+        selection: { instanceId: first, model: "model-test" },
+        candidates: [codex(first, 90, 4), codex(second, 3, 7)],
+        nowMs,
+        limited,
+      }),
+      undefined,
+    );
+  }
+  assert.strictEqual(choose(codex(first, 100, 1), codex(second, 2, 2)), undefined);
+});
+
+it("leaves an active Codex turn and a pending question with their original account", () => {
+  for (const busy of ["running", "pending"] as const) {
+    assert.strictEqual(
+      accountRotationTarget({
+        settings,
+        selection: { instanceId: first, model: "model-test" },
+        candidates: [codex(first, 90, 4), codex(second, 3, 7)],
+        nowMs,
+        busy,
+      }),
+      undefined,
+    );
+  }
+});
