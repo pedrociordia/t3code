@@ -6,10 +6,16 @@ import {
   type ProviderInstallState,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
+import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
+import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import "~/index.css";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
+
+vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 
 const setup = vi.hoisted(() => ({
   auth: null as ProviderAuthState | null,
@@ -78,6 +84,11 @@ vi.mock(import("../../localApi"), async (original) => ({
   ensureLocalApi: () => ({ dialogs: { confirm: setup.confirm } }) as never,
 }));
 
+vi.mock(import("./providerSignInRouting"), async (original) => ({
+  ...(await original()),
+  readProviderAuthCallbackMode: () => "server" as const,
+}));
+import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { ProviderSetupSection } from "./ProviderSetupSection";
 
 const environmentId = EnvironmentId.make("remote-google");
@@ -207,5 +218,148 @@ describe("Antigravity setup", () => {
       }),
     );
     expect(screen.occurrences("Signed in.")).toBe(1);
+  });
+});
+
+describe("Secondary Codex sign-in", () => {
+  it("opens only the selected flow in Chrome once and keeps the original chat on cancel, rejection and success", async () => {
+    resetSetup();
+    const secondary = ProviderInstanceId.make("codex-other");
+    const shared = authState({
+      instanceId: secondary,
+      phase: "idle",
+      authorizationUrl: null,
+      flowId: null,
+      methods: [
+        {
+          id: "codex-separate",
+          name: "Choose another account",
+          description: null,
+          type: "agent",
+        },
+      ],
+    });
+    const page = new URL("https://auth.openai.com/oauth/authorize");
+    page.search = new URLSearchParams({
+      client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
+      code_challenge: "x".repeat(43),
+      code_challenge_method: "S256",
+      response_type: "code",
+      state: "state_example_123456",
+      redirect_uri: "http://localhost:1455/auth/callback",
+    }).toString();
+    setup.auth = shared;
+    const open = vi.fn().mockResolvedValue(true);
+    vi.stubGlobal("desktopBridge", { openExternal: open });
+    let stop: (() => void) | undefined;
+    function ChatWithSettings() {
+      const path = useLocation({ select: (l) => l.pathname });
+      return (
+        <>
+          <input aria-label="Same chat" defaultValue="Unsent draft" />
+          {path.startsWith("/settings") ? (
+            <AppRouteModal label="Providers">
+              <AppRouteModalClose />
+              <ProviderAuthenticationSection
+                instanceId={secondary}
+                environmentId={environmentId}
+                environmentLabel="Local"
+                readOnly={false}
+                provider={{
+                  ...provider,
+                  instanceId: secondary,
+                  driver: ProviderDriverKind.make("codex"),
+                  status: "ready",
+                  auth: { status: "authenticated", type: "chatgpt", email: "primary@example.test" },
+                }}
+              />
+            </AppRouteModal>
+          ) : null}
+        </>
+      );
+    }
+    try {
+      const chatPath = "/test/same-chat";
+      await using screen = await render(<ChatWithSettings />, { router: chatPath });
+      const router = screen.router!;
+      stop = startMainAppLocationTracking(router);
+      const chat = screen.container.querySelector("input")!;
+      await router.navigate({ href: "/settings/providers" });
+      await expect.poll(() => document.querySelector("[data-app-modal]")).not.toBeNull();
+      const container = document.querySelector<HTMLElement>("[data-app-modal]")!;
+      const button = (name: string) =>
+        Array.from(container.querySelectorAll("button")).find((b) => b.textContent === name)!;
+      const waiting = (id: string) =>
+        authState({
+          ...shared,
+          phase: "waiting",
+          flowId: id,
+          interaction: {
+            id: "codex-separate",
+            type: "browser",
+            url: page.href,
+            requiresConsent: false,
+            acceptsCallback: false,
+          },
+        });
+      expect(container.textContent).toContain("Chrome");
+      expect(container.textContent).not.toContain("Sign out");
+      expect(container.textContent).not.toContain("primary@");
+      expect(open).not.toHaveBeenCalled();
+      for (const [index, phase] of (["cancelled", "failed", "succeeded"] as const).entries()) {
+        const flowId = "click-" + index;
+        setup.startAuth.mockResolvedValueOnce({
+          _tag: "Success",
+          value: { ...shared, phase: "starting", flowId },
+        });
+        await userEvent.click(button("Sign in with another account"));
+        expect(setup.startAuth).toHaveBeenLastCalledWith({
+          environmentId,
+          input: { instanceId: secondary, callbackMode: "server", methodId: "codex-separate" },
+        });
+        setup.auth = waiting("stale");
+        await publish();
+        expect(open).toHaveBeenCalledTimes(index);
+        setup.auth = waiting(flowId);
+        await publish();
+        setup.auth = waiting(flowId);
+        await publish();
+        expect(open).toHaveBeenCalledTimes(index + 1);
+        expect(open).toHaveBeenLastCalledWith(
+          "polardex-codex-guest:" + page.href + "&prompt=select_account",
+        );
+        expect(container.textContent).not.toContain("Open browser");
+        expect(container.querySelector('[aria-label="Copy sign-in link"]')).toBeNull();
+        if (phase === "cancelled") {
+          await userEvent.click(button("Cancel"));
+          expect(setup.cancelAuth).toHaveBeenCalledWith({
+            environmentId,
+            input: { instanceId: secondary, flowId },
+          });
+        }
+        setup.auth = {
+          ...shared,
+          phase,
+          flowId,
+          message:
+            phase === "failed"
+              ? "Choose a different ChatGPT account. No account was changed."
+              : null,
+        };
+        await publish();
+        if (phase === "failed")
+          expect(container.textContent).toContain("Choose a different ChatGPT account");
+        expect(setup.logoutAuth).not.toHaveBeenCalled();
+        expect(screen.container.querySelector("input")).toBe(chat);
+        expect(chat.value).toBe("Unsent draft");
+      }
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => router.state.location.pathname).toBe(chatPath);
+      expect(screen.container.querySelector("input")).toBe(chat);
+      expect(chat.value).toBe("Unsent draft");
+    } finally {
+      stop?.();
+      vi.unstubAllGlobals();
+    }
   });
 });

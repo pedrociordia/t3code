@@ -2201,7 +2201,7 @@ export function ThreadsSettingsPanel() {
           <SettingsRow
             serverScoped
             {...setting("account-rotation")}
-            description={gt`When an account reaches the threshold, its turns move to the next checked account below it, including the ones already running. Threads keep their session when the accounts share a projects folder.`}
+            description={gt`At the threshold, the next turn can use a compatible checked account with space. Codex requires current usage for both accounts and leaves running turns and pending questions alone.`}
             settingKeys={["accountRotation"]}
             control={
               <ScopedSwitch

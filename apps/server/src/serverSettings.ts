@@ -321,7 +321,23 @@ function ensureProviderInstanceMutationAllowed(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
   settingsPath: string,
+  expected?: Pick<ServerSettings, "providerInstances" | "accountRotation">,
 ): Effect.Effect<void, ServerSettingsError> {
+  if (
+    expected &&
+    (!Equal.equals(settings.accountRotation, expected.accountRotation) ||
+      [mutation.instanceId, ProviderInstanceId.make("codex")].some(
+        (id) => !Equal.equals(settings.providerInstances[id], expected.providerInstances[id]),
+      ))
+  )
+    return Effect.fail(
+      new ServerSettingsError({
+        settingsPath,
+        operation: "write-file",
+        cause: "The sign-in target or rotation policy changed before the account was verified.",
+        providerInstanceId: mutation.instanceId,
+      }),
+    );
   if (
     mutation.operation === "create" &&
     Object.hasOwn(settings.providerInstances, mutation.instanceId)
@@ -356,6 +372,7 @@ export class ServerSettingsService extends Context.Service<
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
+      expected?: Pick<ServerSettings, "providerInstances" | "accountRotation">,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
@@ -424,10 +441,15 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, expected) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
-          yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
+          yield* ensureProviderInstanceMutationAllowed(
+            currentSettings,
+            mutation,
+            "test settings",
+            expected,
+          );
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
@@ -1741,11 +1763,11 @@ const make = Effect.gen(function* () {
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, expected) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
-          yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
+          yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath, expected);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),

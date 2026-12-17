@@ -2141,18 +2141,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     projection: Pick<
       OrchestrationV2ThreadProjection,
       "thread" | "providerSessions" | "providerThreads"
-    >,
+    > &
+      Partial<Pick<OrchestrationV2ThreadProjection, "runs" | "runtimeRequests">>,
     selection: ModelSelection,
     message: Parameters<typeof isBufferedProviderNotification>[0],
     limited?: ReadonlySet<ProviderInstanceId>,
   ) {
     if (isBufferedProviderNotification(message)) return selection;
+    const busy = projection.runtimeRequests?.some((request) => request.status === "pending")
+      ? "pending"
+      : projection.runs?.some((run) =>
+            ["preparing", "starting", "running", "waiting"].includes(run.status),
+          )
+        ? "running"
+        : undefined;
     const rotated = yield* accountRotation.selectionForTurn({
       selection,
+      ...(busy ? { busy } : {}),
       projectId: projection.thread.projectId,
       ...(limited === undefined ? {} : { limited }),
     });
     if (rotated.instanceId === selection.instanceId) return rotated;
+
     for (const session of projection.providerSessions) {
       if (
         session.providerInstanceId === selection.instanceId &&

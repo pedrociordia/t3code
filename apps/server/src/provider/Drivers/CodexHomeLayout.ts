@@ -13,6 +13,7 @@ export interface CodexHomeLayout {
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string | undefined;
   readonly continuationKey: string;
+  readonly preserveShared?: boolean;
 }
 
 const KNOWN_SHARED_DIRECTORIES = [
@@ -72,6 +73,9 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
   const effectiveHomePath = path.resolve(expandHomePath(shadowHomePath, home));
   return {
     mode: "authOverlay",
+    ...(path.basename(effectiveHomePath).startsWith("codex-account-")
+      ? { preserveShared: true }
+      : {}),
     sharedHomePath,
     effectiveHomePath,
     continuationKey: `codex:home:${sharedHomePath}`,
@@ -400,16 +404,18 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
       }),
     );
 
-  yield* Effect.all(
-    [
-      makeDirectory(layout.sharedHomePath),
-      makeDirectory(effectiveHomePath),
-      ...KNOWN_SHARED_DIRECTORIES.map((directory) =>
-        makeDirectory(path.join(layout.sharedHomePath, directory)),
-      ),
-    ],
-    { concurrency: "unbounded" },
-  );
+  if (layout.preserveShared) yield* makeDirectory(effectiveHomePath);
+  else
+    yield* Effect.all(
+      [
+        makeDirectory(layout.sharedHomePath),
+        makeDirectory(effectiveHomePath),
+        ...KNOWN_SHARED_DIRECTORIES.map((directory) =>
+          makeDirectory(path.join(layout.sharedHomePath, directory)),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
 
   const readDirectoryEntries = (directoryPath: string) =>
     fileSystem.readDirectory(directoryPath).pipe(
@@ -429,7 +435,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     [readDirectoryEntries(layout.sharedHomePath), readDirectoryEntries(effectiveHomePath)],
     { concurrency: "unbounded" },
   );
-  const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
+  const entries = new Set<string>(layout.preserveShared ? [] : KNOWN_SHARED_DIRECTORIES);
   for (const entryName of sharedEntryNames) {
     if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
       entries.add(entryName);

@@ -570,9 +570,9 @@ export function resolveComposerProviderSelection(input: {
     ? (input.entries.find((entry) => entry.instanceId === input.lockedInstanceId)
         ?.continuationGroupKey ?? null)
     : null;
-  // Missing metadata must not move Antigravity history into another Google profile.
+  // Never infer shared history from just a driver when the instance metadata is missing.
   const requiresExactInstance =
-    input.lockedProvider === "antigravity" &&
+    (input.lockedProvider === "antigravity" || input.lockedProvider === "codex") &&
     input.lockedInstanceId != null &&
     lockedContinuationGroupKey === null;
   const compatibleEntries = input.entries.filter(

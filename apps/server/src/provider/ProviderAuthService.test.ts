@@ -1,3 +1,16 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { CodexSettings } from "@t3tools/contracts";
+import { fileAuthArgs } from "./CodexAccountChoice.ts";
+import { codexAppServerArgs } from "./codexLaunchArgs.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -438,6 +451,7 @@ const observeAuth = Effect.fn("ProviderAuthService.test.observeAuth")(function* 
   return { states, fiber };
 });
 
+const decodeChoiceConfig = Schema.decodeUnknownEffect(CodexSettings);
 describe("ProviderAuthService", () => {
   it.effect(
     "stops sessions sharing credentials and invalidates their processes before logout",
@@ -651,3 +665,242 @@ describe("ProviderAuthService", () => {
     }),
   );
 });
+
+it.live.each(["new", "same", "cancel", "busy", "conflict", "rotation", "changedRotation"] as const)(
+  "separates just the secondary CLI via the service, %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "choice-" }));
+      const shared = path.join(root, "shared");
+      yield* fs.makeDirectory(path.join(shared, "sessions"), { recursive: true });
+      yield* fs.writeFileString(path.join(shared, "auth.json"), "primary-marker");
+      yield* fs.writeFileString(path.join(shared, "sessions", "history"), "same-thread");
+      const baseline = yield* fs.readDirectory(shared);
+      const primaryId = ProviderInstanceId.make("codex");
+      const secondId = ProviderInstanceId.make("codex-other");
+      const driver = ProviderDriverKind.make("codex");
+      const peer = path.join(import.meta.dirname, "testFixtures", "codexLoginMockPeer.mjs");
+      const log = path.join(root, "test-requests");
+      const script = path.join(root, "codex");
+      yield* fs.writeFileString(
+        script,
+        `#!/bin/sh
+export T3_CODEX_LOGIN_LOG="${log}" T3_CODEX_LOGIN_SCENARIO="${scenario === "cancel" ? "hang" : "complete"}" T3_TEST_FRESH_LOGIN=yes
+exec "${process.execPath}" "${peer}" "$@"
+`,
+      );
+      yield* fs.chmod(script, 0o700);
+      let stopCount = 0;
+      let changed = false;
+      const instances = [primaryId, secondId].map((id) => {
+        const auth: ProviderAuthService.ProviderAuthController = {
+          credentialBinding: { owner: "provider", key: "codex:" + shared },
+          isChangingCredentials: Effect.succeed(false),
+          subscribe: () => Stream.empty,
+          start: () => Effect.die("unexpected shared access"),
+          cancel: () => Effect.die("shared cancel"),
+          complete: () => Effect.die("shared complete"),
+          logout: () => Effect.die("shared sign-out"),
+        };
+        const instance = makeInstance({ instanceId: id, enabled: true, auth });
+        const snapshot: ProviderInstance["snapshot"] = {
+          getSnapshot: Effect.succeed({
+            instanceId: id,
+            driver,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            checkedAt: now,
+            models: [],
+            slashCommands: [],
+            skills: [],
+            auth: {
+              status: "authenticated",
+              type: "chatgpt",
+              email: scenario === "same" ? "a@example.com" : "b@example.com",
+            },
+          }),
+          streamChanges: Stream.empty,
+          refresh: Effect.die("unexpected refresh"),
+          resolveMaintenance: () => Effect.die("unexpected maintenance"),
+          applyUsageLimits: () => Effect.void,
+        };
+        Object.defineProperties(instance, {
+          driverKind: { value: driver },
+          snapshot: { value: snapshot },
+        });
+        return instance;
+      });
+      const updates = yield* PubSub.unbounded<void>();
+      const deps = Layer.mergeAll(
+        Layer.succeed(
+          ProviderInstanceRegistry.ProviderInstanceRegistry,
+          ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+            getInstance: (id) => Effect.sync(() => instances.find((i) => i.instanceId === id)),
+            listInstances: Effect.succeed(instances),
+            listUnavailable: Effect.succeed([]),
+            streamChanges: Stream.fromPubSub(updates),
+            subscribeChanges: PubSub.subscribe(updates),
+          }),
+        ),
+        makeProjectionStoreLayer(),
+        Layer.succeed(
+          ProviderSessionManager.ProviderSessionManagerV2,
+          makeTestSessionManager(() =>
+            Effect.sync(() => {
+              stopCount++;
+            }),
+          ),
+        ),
+        ServerSettings.layer.pipe(
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ManagedPolicy.layerTest()),
+          Layer.provide(Layer.fresh(SqlitePersistence.layerMemory)),
+          Layer.provideMerge(ServerConfig.layerTest(root, root)),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateProviderInstance(
+          {
+            operation: "create",
+            instanceId: secondId,
+            instance: { driver, displayName: "Second", config: { setupMode: "existing" } },
+          },
+          {
+            accountRotation: {
+              enabled: scenario !== "new",
+              thresholdPercent: 90,
+              instanceIds: [ProviderInstanceId.make("unrelated")],
+            },
+          },
+        );
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const activeId = scenario === "busy" ? secondId : primaryId;
+        const thread = makeThread("live", { providerInstanceId: activeId });
+        yield* store.apply({
+          id: EventId.make("live:thread"),
+          type: "thread.created",
+          threadId: thread.id,
+          occurredAt: nowUtc,
+          payload: thread,
+        });
+        yield* store.apply({
+          id: EventId.make("live:session"),
+          type: "provider-session.attached",
+          threadId: thread.id,
+          occurredAt: nowUtc,
+          payload: { ...makeSession("live", "ready", activeId), driver },
+        });
+        const service = yield* ProviderAuthService.ProviderAuthService;
+        const target = { instanceId: secondId };
+        const before = yield* settings.getSettings;
+        const initial = yield* service.subscribe(target, owner).pipe(
+          Stream.filter((s) => s.methods !== undefined),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        assert.deepEqual(
+          initial.methods?.map((method) => method.id),
+          ["codex-separate"],
+        );
+        assert.isTrue(yield* Effect.isFailure(service.logout(target)));
+        assert.isTrue(
+          yield* Effect.isFailure(
+            service.start({ ...target, methodId: "codex-separate", callbackMode: "client" }, owner),
+          ),
+        );
+        assert.isTrue(
+          yield* Effect.isFailure(
+            service.start({ ...target, methodId: "chatgpt", callbackMode: "server" }, owner),
+          ),
+        );
+        const started = yield* service.start(
+          { ...target, methodId: "codex-separate", callbackMode: "server" },
+          owner,
+        );
+        if (scenario === "changedRotation")
+          yield* settings.updateSettings({ accountRotation: { enabled: false } });
+        if (scenario === "conflict") {
+          yield* settings.updateProviderInstance({
+            operation: "upsert",
+            instanceId: secondId,
+            instance: { driver, displayName: "Changed", config: { setupMode: "existing" } },
+          });
+          changed = true;
+        }
+        const result = yield* service.subscribe(target, owner).pipe(
+          Stream.filter((s) =>
+            scenario === "cancel"
+              ? s.phase === "waiting" || s.phase === "failed"
+              : s.phase === "failed" || s.phase === "succeeded",
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        if (scenario === "cancel") {
+          assert.strictEqual(result.phase, "waiting", result.message ?? "");
+          assert.isTrue(yield* Effect.isFailure(service.logout({ instanceId: primaryId })));
+          assert.isTrue(
+            yield* Effect.isFailure(
+              service.cancel({ ...target, flowId: started.flowId! }, otherOwner),
+            ),
+          );
+          assert.isTrue(
+            yield* Effect.isFailure(
+              service.start(
+                { ...target, methodId: "codex-separate", callbackMode: "server" },
+                owner,
+              ),
+            ),
+          );
+          yield* service.cancel({ ...target, flowId: started.flowId! }, owner);
+        } else
+          assert.strictEqual(
+            result.phase,
+            scenario === "new" || scenario === "rotation" ? "succeeded" : "failed",
+            result.message ?? "",
+          );
+        const after = yield* settings.getSettings;
+        assert.deepEqual(after.providerInstances[primaryId], before.providerInstances[primaryId]);
+        if (scenario === "rotation")
+          assert.deepEqual(after.accountRotation, {
+            ...before.accountRotation,
+            instanceIds: [...before.accountRotation.instanceIds, primaryId, secondId],
+          });
+        else if (scenario === "changedRotation")
+          assert.deepEqual(after.accountRotation, { ...before.accountRotation, enabled: false });
+        else assert.deepEqual(after.accountRotation, before.accountRotation);
+        assert.deepEqual(yield* fs.readDirectory(shared), baseline);
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(shared, "auth.json")),
+          "primary-marker",
+        );
+        assert.strictEqual(stopCount, 0);
+        if (scenario === "new" || scenario === "rotation") {
+          const config = yield* decodeChoiceConfig(after.providerInstances[secondId]?.config);
+          assert.strictEqual(config.launchArgs, fileAuthArgs);
+          assert.include(codexAppServerArgs(fileAuthArgs), 'cli_auth_credentials_store="file"');
+          assert.isTrue(config.shadowHomePath.startsWith(root));
+          assert.strictEqual(
+            yield* fs.readFileString(path.join(config.shadowHomePath, "auth.json")),
+            "inert-test-marker",
+          );
+          assert.strictEqual(
+            yield* fs.readFileString(path.join(config.shadowHomePath, "sessions", "history")),
+            "same-thread",
+          );
+          assert.isFalse(yield* fs.exists(path.join(config.shadowHomePath, "history.sqlite")));
+        } else if (changed)
+          assert.strictEqual(after.providerInstances[secondId]?.displayName, "Changed");
+        else assert.deepEqual(after.providerInstances, before.providerInstances);
+        if (scenario === "busy") assert.isFalse(yield* fs.exists(log));
+      }).pipe(
+        Effect.provide(ProviderAuthService.layerWithAccountChoice.pipe(Layer.provideMerge(deps))),
+        Effect.provideService(HostProcess.Environment, { PATH: root, HOME: root, TMPDIR: root }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

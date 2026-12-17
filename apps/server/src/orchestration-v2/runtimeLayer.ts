@@ -159,7 +159,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
+const layerProviderAuthServiceProvided = ProviderAuthService.layerWithAccountChoice.pipe(
   Layer.provide(layerProviderSessionManagerProvided),
 );
 

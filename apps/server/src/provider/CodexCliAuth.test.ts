@@ -25,7 +25,7 @@ const isAlive = (pid: number) => {
 
 const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   scenario: "complete" | "hang" | "deviceCodeDisabled" | "rejectApiKey",
-  options: { readonly missingBinary?: boolean } = {},
+  options: { readonly missingBinary?: boolean; readonly primary?: string } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -41,6 +41,15 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   let changed = 0;
   const controller = yield* makeCodexCliAuth({
     instanceId,
+    ...(options.primary
+      ? {
+          separate: Effect.succeed({
+            primaryEmail: options.primary,
+            homePath: dir,
+            commit: Effect.void,
+          }),
+        }
+      : {}),
     credentialKey: "codex:test",
     launch: {
       binaryPath: options.missingBinary ? path.join(dir, "missing-codex") : binaryPath,
@@ -205,5 +214,45 @@ it.live("reports a missing Codex binary as not installed", () =>
     yield* h.controller.start("owner");
     const failed = yield* h.phase("failed");
     assert.strictEqual(failed.message, "Codex is not installed. Install Codex, then sign in.");
+  }).pipe(Effect.scoped, provide),
+);
+
+it.live("offers only a fresh local account chooser for the second CLI and can cancel", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness("hang", { primary: "other@example.com" });
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    const waiting = yield* h.phase("waiting");
+    assert.deepEqual(
+      waiting.methods?.map((m) => m.id),
+      ["codex-separate"],
+    );
+    assert.strictEqual(waiting.interaction?.id, "codex-separate");
+    assert.strictEqual(
+      new URL(waiting.authorizationUrl!).searchParams.get("prompt"),
+      "select_account",
+    );
+    assert.strictEqual(
+      new URL(waiting.authorizationUrl!).searchParams.get("state"),
+      "synthetic_example_state",
+    );
+    yield* h.controller.cancel("owner", waiting.flowId!);
+    assert.strictEqual(h.changed(), 0);
+  }).pipe(Effect.scoped, provide),
+);
+it.live.each([
+  ["a@example.com", "failed"],
+  [" A@EXAMPLE.COM ", "failed"],
+  ["other@example.com", "succeeded"],
+] as const)("commits only a distinct signed-in account compared with %s", ([primary, phase]) =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness("complete", { primary });
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    const result = yield* h.controller.subscribe("owner").pipe(
+      Stream.filter((s) => s.phase === "succeeded" || s.phase === "failed"),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    assert.strictEqual(result.phase, phase);
+    assert.strictEqual(h.changed(), phase === "succeeded" ? 1 : 0);
   }).pipe(Effect.scoped, provide),
 );

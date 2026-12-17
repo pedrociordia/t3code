@@ -1,3 +1,5 @@
+import { CODEX_GUEST_LINK } from "@t3tools/shared/codexAuthHandoff";
+import { openGuestAccount } from "../../electron/CodexGuest.ts";
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
@@ -446,6 +448,12 @@ export const openExternal = DesktopIpc.makeIpcMethod({
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.window.openExternal")(function* (url) {
     const shell = yield* ElectronShell.ElectronShell;
+    if (url.startsWith(CODEX_GUEST_LINK)) {
+      if ((yield* HostProcess.Platform) !== "darwin") return false;
+      return yield* Effect.promise(() =>
+        openGuestAccount(url.slice(CODEX_GUEST_LINK.length)).catch(() => false),
+      );
+    }
     return yield* shell.openExternal(url);
   }),
 });

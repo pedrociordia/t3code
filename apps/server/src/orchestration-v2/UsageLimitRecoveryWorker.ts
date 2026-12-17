@@ -81,6 +81,7 @@ const makeThresholdSweep = Effect.gen(function* () {
         const selection = yield* rotation.selectionForTurn({
           selection: run.modelSelection,
           projectId: run.projectId,
+          busy: "running",
         });
         if (selection.instanceId === run.modelSelection.instanceId) continue;
         yield* orchestrator

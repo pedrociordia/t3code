@@ -15,6 +15,13 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 
+import {
+  mainCodexId,
+  makeAccountChooser,
+  sharesDefaultLogin,
+  pendingChoice,
+} from "./CodexAccountChoice.ts";
+import { SEPARATE_CODEX_METHOD } from "@t3tools/shared/codexAuthHandoff";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
@@ -72,7 +79,9 @@ export class ProviderAuthService extends Context.Service<
   }
 >()("t3/provider/ProviderAuthService") {}
 
-const makeProviderAuthService = Effect.gen(function* () {
+const makeProviderAuthService = Effect.fnUntraced(function* (
+  chooser?: Effect.Success<typeof makeAccountChooser>,
+) {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -91,6 +100,19 @@ const makeProviderAuthService = Effect.gen(function* () {
           ? "This provider does not support sign-in in PolarDex."
           : "This provider instance is no longer available.",
       });
+    }
+    if (
+      instance.driverKind === "codex" &&
+      instanceId !== mainCodexId &&
+      sharesDefaultLogin(instance, yield* registry.getInstance(mainCodexId))
+    ) {
+      if (!chooser || !["subscribe", "start", "cancel"].includes(operation))
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation,
+          detail: "Use the separate account chooser. The primary login is shared.",
+        });
+      return yield* chooser(instance, instance.auth);
     }
     return instance.auth;
   });
@@ -186,6 +208,16 @@ const makeProviderAuthService = Effect.gen(function* () {
     const instances = yield* registry.listInstances;
     for (const instance of instances) {
       if (
+        instance.auth &&
+        instance.auth.credentialBinding?.key === binding.key &&
+        (yield* pendingChoice.get(instance.auth)?.isChangingCredentials ?? Effect.succeed(false))
+      )
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation,
+          detail: "Finish the separate sign-in first.",
+        });
+      if (
         instance.instanceId !== instanceId &&
         instance.auth?.credentialBinding?.key === binding.key &&
         instance.auth.credentialBinding.owner === binding.owner &&
@@ -235,6 +267,31 @@ const makeProviderAuthService = Effect.gen(function* () {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, "start");
+          if (auth.credentialBinding?.key === "separate:" + input.instanceId) {
+            if (
+              input.methodId !== SEPARATE_CODEX_METHOD ||
+              input.callbackMode !== "server" ||
+              input.returnUrl
+            )
+              return yield* new ProviderSetupError({
+                instanceId: input.instanceId,
+                operation: "start",
+                detail: "Choose another account on this computer.",
+              });
+            return yield* auth.start(
+              ownerSessionId,
+              Effect.void,
+              input.methodId,
+              undefined,
+              "server",
+            );
+          }
+          if (input.methodId === SEPARATE_CODEX_METHOD)
+            return yield* new ProviderSetupError({
+              instanceId: input.instanceId,
+              operation: "start",
+              detail: "The sign-in has changed. Check the current account first.",
+            });
           yield* checkSharedBinding(input.instanceId, "start", auth);
           return yield* auth.start(
             ownerSessionId,
@@ -332,4 +389,8 @@ const makeProviderAuthService = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ProviderAuthService, makeProviderAuthService);
+export const layer = Layer.effect(ProviderAuthService, makeProviderAuthService());
+export const layerWithAccountChoice = Layer.effect(
+  ProviderAuthService,
+  makeAccountChooser.pipe(Effect.flatMap(makeProviderAuthService)),
+);
