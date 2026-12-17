@@ -868,7 +868,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Folded rows unmount, so a worker row mounts exactly when its department unfolds. */
+@keyframes office-row-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-0.375rem) scale(0.98);
+  }
+}
+
 @layer components {
+  .office-row-unfold {
+    transform-origin: top;
+    animation: office-row-unfold 320ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .office-row-unfold {
+      animation: none;
+    }
+  }
+
   .office-worker-title {
     overflow-wrap: anywhere;
     > span {
@@ -891,14 +909,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       > strong {
         overflow: hidden;
         white-space: nowrap;
-      }
-      > strong[data-compact] {
-        > bdi {
-          display: none;
-        }
-        &::after {
-          content: attr(data-compact);
-        }
+        text-overflow: ellipsis;
       }
     }
   }

@@ -7,10 +7,20 @@ import {
   injectMcpAppDocumentBootstrap,
   mcpAppContentSecurityPolicy,
   mcpAppToolCallableByApp,
+  mcpAppToolNeedsApproval,
   mcpAppToolResourceUri,
   readMcpAppCsp,
   readMcpAppReference,
 } from "./mcpApp.ts";
+
+describe("mcpAppToolNeedsApproval", () => {
+  it("asks only for writes in threads that ask their agent too", () => {
+    expect(mcpAppToolNeedsApproval({ readOnly: false }, "full-access")).toBe(false);
+    expect(mcpAppToolNeedsApproval({ readOnly: false }, "auto")).toBe(true);
+    expect(mcpAppToolNeedsApproval({ readOnly: false }, undefined)).toBe(true);
+    expect(mcpAppToolNeedsApproval({ readOnly: true }, "approval-required")).toBe(false);
+  });
+});
 
 describe("mcpAppContentSecurityPolicy", () => {
   it("blocks the network and PolarDex's own origin when the app declares nothing", () => {

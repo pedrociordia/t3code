@@ -42,7 +42,7 @@ export class AntigravityUsage extends Context.Service<
   {
     readonly scan: (input: {
       readonly instances: ReadonlyArray<ProviderUsageInstance<AntigravitySettings>>;
-      /** Configured instances that are off or not allowed; their T3-managed profiles stay unread. */
+      /** Configured instances that are off or not allowed; their PolarDex-managed profiles stay unread. */
       readonly unreadInstanceIds: ReadonlyArray<ProviderInstanceId>;
       readonly windowStartMs: number;
       readonly fromMemory?: boolean;

@@ -93,6 +93,11 @@ export function useSidebarFolds(directorKeys: ReadonlySet<string>, leadKeys: Rea
         setOpenDirectorKey((open) => (open === threadKey ? null : threadKey));
       else if (!leadKeys.has(threadKey)) toggleNest(threadKey);
     }),
+    toggleDepartment: (threadKey: string) => {
+      if (directorKeys.has(threadKey))
+        setOpenDirectorKey((open) => (open === threadKey ? null : threadKey));
+      else if (leadKeys.has(threadKey)) setOpenDirectorKey(null);
+    },
     openDepartment: (threadKey: string) => {
       if (directorKeys.has(threadKey)) setOpenDirectorKey(threadKey);
       else if (leadKeys.has(threadKey)) setOpenDirectorKey(null);

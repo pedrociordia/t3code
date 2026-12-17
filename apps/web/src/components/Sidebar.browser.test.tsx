@@ -1483,6 +1483,40 @@ describe("sidebar thread hover card", () => {
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
   });
+
+  it("gives a director row its full name when the sidebar cuts it short", async () => {
+    await page.viewport(1280, 800);
+    const workspace = project("Developer");
+    const seat = (i: number, title: string, parent?: number): EnvironmentThreadShell => ({
+      ...threadShell(workspace.id, i),
+      title,
+      nestedUnderThreadId: parent == null ? null : ThreadId.make(`thread-${parent}`),
+    });
+    vi.mocked(useProjects).mockReturnValue([workspace]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      seat(0, "Ash - Lead"),
+      seat(1, "🔥 Charmander - Marketing", 0),
+    ]);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+
+    const row = () =>
+      Array.from(document.querySelectorAll('[data-testid="sidebar-row-office"]')).find((element) =>
+        element.getAttribute("aria-label")?.startsWith("Charmander - Marketing"),
+      );
+    await expect.poll(() => row()).toBeDefined();
+    await userEvent.hover(screen.getByText("Charmander", { exact: true }).first());
+    await expect
+      .poll(
+        () => document.querySelector('[data-slot="tooltip-popup"] .truncate')?.textContent ?? null,
+      )
+      .toBe("Charmander - Marketing");
+  });
 });
 
 it("keeps the office lead above the scroll viewport and opens one team with its chat", async () => {
@@ -1655,7 +1689,7 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
 
   await click(8);
   await vi.waitFor(() => expect(row(17)).toBeTruthy());
-  expect(localStorage.getItem(panelKey)).toBe("true");
+  expect(localStorage.getItem(panelKey)).toBe("false");
   onlyTeam(8, members);
   expect(row(9).closest("[data-office-director]")).toBeNull();
   expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
@@ -1697,13 +1731,14 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
     await act(() => vi.advanceTimersByTime(6_000));
   }
   expect(row(2).getAttribute("aria-label")).toContain("Raichu 1 [Acme]");
-  expect(row(2).querySelector("strong")?.textContent).toBe("[Acme]");
+  expect(row(2).querySelector("strong")?.textContent).toBe("Acme");
   expect(row(3).getAttribute("aria-label")).not.toContain("Developer");
   const longProject = row(7).querySelector("strong")!;
   expect(row(7).getAttribute("aria-label")).toContain(
     "Raichu 3 [Architecture and international design studio]",
   );
-  await vi.waitFor(() => expect(longProject.dataset.compact).toMatch(/\S…\]$/u));
+  expect(getComputedStyle(longProject).textOverflow).toBe("ellipsis");
+  expect(longProject.scrollWidth).toBeGreaterThan(longProject.clientWidth);
   row(7).focus();
   await userEvent.keyboard("{ArrowUp}{ArrowDown}");
   expect(document.activeElement).toBe(row(7));

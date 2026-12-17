@@ -1270,7 +1270,8 @@ it("keeps all office controls available across reports, chat changes and empty p
     expect(rect.right).toBeLessThanOrEqual(width);
     expect(rect.y).toBeGreaterThanOrEqual(0);
     expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
-    expect(section.querySelector("dd")?.textContent).toBe("9");
+    // A director's panel keeps only what waits for a decision; the team counts live in the sidebar.
+    expect(section.querySelector("dd")).toBeNull();
     const content = popup.querySelector<HTMLElement>("[role=region]")!;
     expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
     expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth + 1);

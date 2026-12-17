@@ -46,6 +46,8 @@ export type ThreadToastData = {
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   hideCopyButton?: boolean;
+  /** Makes the whole notification one button that does this. */
+  onActivate?: (() => void) | undefined;
   additionalActions?: ReadonlyArray<{
     id: string;
     props: ComponentPropsWithoutRef<"button">;
@@ -396,7 +398,7 @@ function ToastBodyContent({
         >
           {leadingIcon ? (
             <div
-              className="flex h-lh w-4 shrink-0 items-center justify-center"
+              className="flex h-lh min-w-4 shrink-0 items-center justify-center"
               data-slot="toast-icon"
             >
               {leadingIcon}
@@ -409,7 +411,15 @@ function ToastBodyContent({
               <Icon className="in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:opacity-80" />
             </div>
           ) : null}
-          <Toast.Title className="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
+          {toastData?.onActivate ? (
+            <Toast.Title
+              className="min-w-0 cursor-pointer wrap-break-word text-left font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              data-slot="toast-title"
+              render={<button type="button" onClick={toastData.onActivate} />}
+            />
+          ) : (
+            <Toast.Title className="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
+          )}
         </div>
         <ToastDescriptionAndExpandable
           toastData={toastData}

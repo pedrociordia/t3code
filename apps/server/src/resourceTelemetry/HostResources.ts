@@ -956,7 +956,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     const statsByPath = new Map(t3DiskDirs.map((dir, index) => [dir, primaryStats[index] ?? null]));
     let mounts: ReadonlyArray<DiscoveredMount> = [];
     // Reserve primary slots strictly for `t3DiskDirs`; run all optional discovery and mount probes
-    // (T3-first) under one shared deadline so slow drives never starve pressure checks or the 5 s RPC.
+    // (PolarDex-first) under one shared deadline so slow drives never starve pressure checks or the 5 s RPC.
     yield* Effect.gen(function* () {
       const discovered = yield* discoverMounts;
       mounts = [

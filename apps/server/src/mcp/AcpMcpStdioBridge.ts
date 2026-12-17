@@ -27,6 +27,8 @@ export class AcpMcpBridgeError extends Schema.TaggedError<AcpMcpBridgeError>()(
     cause: Schema.optional(Schema.Defect()),
     /** The JSON-RPC error the server answered with, when it answered. */
     rpcError: Schema.optional(JsonRpcError),
+    /** The HTTP status that refused the request, when one did. */
+    httpStatus: Schema.optional(Schema.Number),
   },
 ) {}
 
@@ -94,6 +96,8 @@ export interface McpToolSession {
     tool: string,
     args: Readonly<Record<string, unknown>>,
   ) => Effect.Effect<unknown, AcpMcpBridgeError>;
+  /** Resolves to the JSON-RPC `result` of any other request. */
+  readonly request: (method: string, params: unknown) => Effect.Effect<unknown, AcpMcpBridgeError>;
 }
 
 /**
@@ -133,6 +137,7 @@ export const mcpToolSession = (
       yield* discardResponseBody(response);
       return yield* new AcpMcpBridgeError({
         message: `PolarDex MCP endpoint responded with HTTP ${response.status}.`,
+        httpStatus: response.status,
       });
     }
     const payloads: Array<unknown> = [];
@@ -185,11 +190,11 @@ export const mcpToolSession = (
       clientInfo: { name: options.clientName, version: "0.0.0" },
     });
     yield* send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const resultOf = (method: string, params: unknown) =>
+      request(method, params).pipe(Effect.map((envelope) => envelope.result));
     return {
-      call: (tool, args) =>
-        request("tools/call", { name: tool, arguments: args }).pipe(
-          Effect.map((envelope) => envelope.result),
-        ),
+      call: (tool, args) => resultOf("tools/call", { name: tool, arguments: args }),
+      request: resultOf,
     } satisfies McpToolSession;
   });
 };

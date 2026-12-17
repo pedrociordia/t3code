@@ -468,6 +468,8 @@ export function DirectorPanel(props: {
     },
   ];
   const place = identity.kind === "director" ? identity.department : identity.role;
+  // A director's panel is for deciding: the team and its work show in the sidebar already.
+  const decisionsOnly = identity.kind === "director";
   const lid = (
     <>
       <PokedexLensGlass />
@@ -543,67 +545,62 @@ export function DirectorPanel(props: {
               }}
               className="grid min-h-0 gap-2 overflow-y-auto overscroll-contain rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white @2xl:grid-cols-2"
             >
-              <header
-                className={cn(
-                  screenClassName,
-                  "flex flex-wrap items-center gap-x-4 gap-y-2 p-3 @2xl:col-span-2",
-                )}
-              >
-                <span
+              {decisionsOnly ? null : (
+                <header
                   className={cn(
-                    "rounded-md bg-white/10",
-                    !fills && (departments.length > 0 ? "hidden" : "@max-2xl:hidden"),
+                    screenClassName,
+                    "flex flex-wrap items-center gap-x-4 gap-y-2 p-3 @2xl:col-span-2",
                   )}
                 >
-                  <OfficeFigure identity={identity} />
-                </span>
-                <div className="min-w-32 flex-1">
-                  {identity.kind === "director" ? (
-                    <p className="font-mono text-xs opacity-75">
-                      {gt({ context: "Pokédex number of a species" })`No. ${{
-                        number: String(identity.species + 1).padStart(3, "0"),
-                      }}`}
-                    </p>
-                  ) : null}
-                  <h2 className="truncate font-semibold text-white text-xl">{identity.name}</h2>
-                  <p className="truncate text-sm">{place}</p>
-                </div>
-                <dl className="grid grid-cols-4 gap-x-4 text-center max-sm:w-full">
-                  {readouts.map(({ key, value, label, className }) => (
-                    <div key={key} className={cn("flex flex-col-reverse justify-end", className)}>
-                      <dt className="text-xs">{label}</dt>
-                      <dd className="font-mono font-semibold text-2xl tabular-nums">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {team.length === 0 ? (
-                  <p className="w-full text-sm opacity-75">
-                    <T>
-                      Nobody on the team yet. Ask below for something, and whoever starts shows up
-                      here.
-                    </T>
-                  </p>
-                ) : departments.length > 0 ? null : (
-                  <div
+                  <span
                     className={cn(
-                      "w-full border-office-phosphor/25 border-t pt-2",
-                      !fills && "@max-2xl:hidden",
+                      "rounded-md bg-white/10",
+                      !fills && (departments.length > 0 ? "hidden" : "@max-2xl:hidden"),
                     )}
                   >
-                    <Party
-                      members={team}
-                      toneOf={({ id }) =>
-                        asking.has(id)
-                          ? { tone: "bg-pokedex-red", label: gt`waiting for you` }
-                          : busy.has(id)
-                            ? { tone: "bg-pokedex-yellow", label: gt`working` }
-                            : { tone: "bg-pokedex-green", label: gt`free` }
-                      }
-                    />
+                    <OfficeFigure identity={identity} />
+                  </span>
+                  <div className="min-w-32 flex-1">
+                    <h2 className="truncate font-semibold text-white text-xl">{identity.name}</h2>
+                    <p className="truncate text-sm">{place}</p>
                   </div>
-                )}
-              </header>
-              {departments.length > 0 ? (
+                  <dl className="grid grid-cols-4 gap-x-4 text-center max-sm:w-full">
+                    {readouts.map(({ key, value, label, className }) => (
+                      <div key={key} className={cn("flex flex-col-reverse justify-end", className)}>
+                        <dt className="text-xs">{label}</dt>
+                        <dd className="font-mono font-semibold text-2xl tabular-nums">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {team.length === 0 ? (
+                    <p className="w-full text-sm opacity-75">
+                      <T>
+                        Nobody on the team yet. Ask below for something, and whoever starts shows up
+                        here.
+                      </T>
+                    </p>
+                  ) : departments.length > 0 ? null : (
+                    <div
+                      className={cn(
+                        "w-full border-office-phosphor/25 border-t pt-2",
+                        !fills && "@max-2xl:hidden",
+                      )}
+                    >
+                      <Party
+                        members={team}
+                        toneOf={({ id }) =>
+                          asking.has(id)
+                            ? { tone: "bg-pokedex-red", label: gt`waiting for you` }
+                            : busy.has(id)
+                              ? { tone: "bg-pokedex-yellow", label: gt`working` }
+                              : { tone: "bg-pokedex-green", label: gt`free` }
+                        }
+                      />
+                    </div>
+                  )}
+                </header>
+              )}
+              {!decisionsOnly && departments.length > 0 ? (
                 <ul aria-label={gt`Departments`} className="contents">
                   {departments.map((entry) => (
                     <DepartmentCard key={entry.department.id} {...entry} />
@@ -619,7 +616,7 @@ export function DirectorPanel(props: {
               >
                 {(row) => <AskRow row={row} />}
               </Screen>
-              {departments.length > 0 ? null : (
+              {decisionsOnly || departments.length > 0 ? null : (
                 <>
                   <Screen
                     title={gt`Doing now`}

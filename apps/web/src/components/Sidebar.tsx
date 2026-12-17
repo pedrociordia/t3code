@@ -143,7 +143,7 @@ import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAnd
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { useLocalStorage, writeLocalStorageValue } from "../hooks/useLocalStorage";
+import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import {
   useEnvironmentIdentities,
@@ -273,7 +273,7 @@ import {
 import { sidebarNestRows, useSidebarFolds } from "./sidebar/SidebarThreadNesting";
 import { officeCustomersByDirector } from "./sidebar/officeCustomers";
 import { resolveOfficeDrop, useSeatDroppedThread } from "./sidebar/officeDrop";
-import { directorPanelKey, byOfficeTitle, officeRank } from "./office/officePage.logic";
+import { byOfficeTitle, officeRank } from "./office/officePage.logic";
 import {
   officeAgentKeys,
   officeRoomRows,
@@ -1493,6 +1493,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     collapsedKeys: collapsedNestKeys,
     toggleNest,
     openDepartment,
+    toggleDepartment,
   } = useSidebarFolds(officeDirectorKeys, fixedLeadKeys);
   const seatDroppedThread = useSeatDroppedThread(openDepartment);
   const {
@@ -1908,17 +1909,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
-  // Only deliberate row activation opens a folded panel. History navigation keeps its state.
-  const enterOfficeRoom = (ref: ScopedThreadRef) => {
+  // A director's panel keeps the state its user left it in. A second press on an open department folds it.
+  const enterOfficeRoom = (ref: ScopedThreadRef, fold = false) => {
     const key = scopedThreadKey(ref);
-    if (officeDirectorKeys.has(key))
-      writeLocalStorageValue(
-        directorPanelKey(ref.environmentId, ref.threadId),
-        true,
-        true,
-        Schema.Boolean,
-      );
-    openDepartment(key);
+    if (fold) toggleDepartment(key);
+    else openDepartment(key);
   };
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
@@ -1943,7 +1938,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    enterOfficeRoom(threadRef);
+    enterOfficeRoom(threadRef, true);
     navigateToThread(threadRef);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);

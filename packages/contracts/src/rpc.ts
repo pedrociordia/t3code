@@ -41,6 +41,7 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
+import { GrokBotLinkError, GrokBotLinkState } from "./grokBot.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -655,6 +656,9 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  grokBotSubscribe: "grokBot.subscribe",
+  grokBotConnect: "grokBot.connect",
+  grokBotDisconnect: "grokBot.disconnect",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -1090,6 +1094,25 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsGrokBotSubscribeRpc = Rpc.make(WS_METHODS.grokBotSubscribe, {
+  payload: Schema.Struct({}),
+  success: GrokBotLinkState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsGrokBotConnectRpc = Rpc.make(WS_METHODS.grokBotConnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ approvalUrl: Schema.String }),
+  error: Schema.Union([GrokBotLinkError, EnvironmentAuthorizationError]),
+});
+
+const WsGrokBotDisconnectRpc = Rpc.make(WS_METHODS.grokBotDisconnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: Schema.Union([GrokBotLinkError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2769,6 +2792,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksThreadItemRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
+  WsGrokBotSubscribeRpc,
+  WsGrokBotConnectRpc,
+  WsGrokBotDisconnectRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,
