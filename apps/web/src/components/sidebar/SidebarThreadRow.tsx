@@ -314,6 +314,7 @@ export function SidebarProviderStack(props: {
 
 function SidebarThreadTooltip({
   thread,
+  title,
   project,
   projectIconFallbacks,
   projectDisplayName,
@@ -329,6 +330,7 @@ function SidebarThreadTooltip({
   terminalProcessCount,
 }: {
   thread: SidebarThreadSummary;
+  title?: string;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -357,7 +359,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={title ?? thread.title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -1004,6 +1006,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The portrait stands in for the emoji a director's title starts with.
   const displayTitle =
     office?.kind === "director" ? `${office.name} - ${office.department}` : thread.title;
+  const worker = office?.kind === "agent" ? officeWorkerLabel(office) : null;
+  const fullTitle = worker?.title ?? displayTitle;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -1097,6 +1101,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
+      title={fullTitle}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
       projectDisplayName={props.projectDisplayName}
@@ -1251,9 +1256,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const narrowOffice = useMediaQuery("(max-width: 44rem)");
-  const worker = office?.kind === "agent" ? officeWorkerLabel(office) : null;
   const accessibility = resolveSidebarRowAccessibility({
-    title: worker?.title ?? displayTitle,
+    title: fullTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: worker ? null : props.projectDisplayName,
     isActive: props.isActive,

@@ -1483,6 +1483,40 @@ describe("sidebar thread hover card", () => {
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
   });
+
+  it("gives a director row its full name when the sidebar cuts it short", async () => {
+    await page.viewport(1280, 800);
+    const workspace = project("Developer");
+    const seat = (i: number, title: string, parent?: number): EnvironmentThreadShell => ({
+      ...threadShell(workspace.id, i),
+      title,
+      nestedUnderThreadId: parent == null ? null : ThreadId.make(`thread-${parent}`),
+    });
+    vi.mocked(useProjects).mockReturnValue([workspace]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      seat(0, "Ash - Lead"),
+      seat(1, "🔥 Charmander - Marketing", 0),
+    ]);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+
+    const row = () =>
+      Array.from(document.querySelectorAll('[data-testid="sidebar-row-office"]')).find((element) =>
+        element.getAttribute("aria-label")?.startsWith("Charmander - Marketing"),
+      );
+    await expect.poll(() => row()).toBeDefined();
+    await userEvent.hover(screen.getByText("Charmander", { exact: true }).first());
+    await expect
+      .poll(
+        () => document.querySelector('[data-slot="tooltip-popup"] .truncate')?.textContent ?? null,
+      )
+      .toBe("Charmander - Marketing");
+  });
 });
 
 it("keeps the office lead above the scroll viewport and opens one team with its chat", async () => {
