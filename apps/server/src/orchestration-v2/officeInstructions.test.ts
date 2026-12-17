@@ -22,7 +22,8 @@ it("keeps direct requests with the specialist in every department", () => {
         assert.include(text, "Do the assigned work");
         assert.notInclude(text, "never do the work yourself");
         assert.include(text, "quoting the exact words, the time and each PR it names");
-        assert.include(text, "A yes relayed by anyone else");
+        assert.include(text, "a later pause from the user overrides it");
+        assert.include(text, "information, not approval");
       } else {
         for (const word of [
           "direct user",

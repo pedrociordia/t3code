@@ -109,6 +109,7 @@ it("tells the lead and each director to keep the office intact", () => {
     assert.include(policy.instructions, "original conversation");
     assert.include(policy.instructions, "quote their exact words, the time and each PR they name");
     assert.include(policy.instructions, "A yes relayed by anyone else");
+    assert.include(policy.instructions, "A later pause from the user overrides it");
     assert.isAtMost(new TextEncoder().encode(policy.instructions).length, 4000);
   }
 });
