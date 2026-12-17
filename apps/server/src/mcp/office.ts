@@ -3,7 +3,6 @@ import {
   type OfficeSettings,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
 } from "@t3tools/contracts";
 import { planOfficeSeat } from "@t3tools/shared/officeIdentity";
 import * as Effect from "effect/Effect";
@@ -68,19 +67,3 @@ export const planSeat = Effect.fn("mcp.planSeat")(function* (input: {
       return yield* invalid("A worker needs a `task` of a few words.");
   }
 });
-
-/** Best effort: a seat still stands when its thread cannot be listed under its superior. */
-export const answerTo = (
-  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">,
-  input: Pick<
-    Extract<
-      Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
-      { readonly type: "thread.nest.set" }
-    >,
-    "commandId"
-  > & { readonly threadId: ThreadId; readonly parentThreadId: ThreadId | null },
-) =>
-  threads.dispatch({ type: "thread.nest.set", ...input }).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-  );

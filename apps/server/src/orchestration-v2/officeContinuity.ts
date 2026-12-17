@@ -15,7 +15,7 @@ type Thread = OrchestrationV2AppThread;
 type Shell = OrchestrationV2ThreadShell;
 type Change = { thread: Thread; problem?: never } | { problem: string; thread?: never };
 
-export const hasOfficeObligation = (thread: Shell) =>
+const hasOfficeObligation = (thread: Shell) =>
   thread.activeRunId != null ||
   thread.activityRunStatus != null ||
   thread.status === "waiting" ||
