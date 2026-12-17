@@ -1,23 +1,15 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  MessageId,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
+import { officeWatching, officePaused, officeNeedsDecision } from "@t3tools/shared/officeFollowUps";
+import { deliverRunNotice } from "../orchestration-v2/runNotice.ts";
 import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { loadCaller } from "./threadAccess.ts";
 
 const NOTICE_WAIT_MS = 24 * 60 * 60 * 1000;
-
-const STOPPED_BELOW_YOU =
-  " Check the actual result, tests and handover. This is a turn boundary, never authorization to retire or archive a director or lead, even when empty. Keep pending decisions and pauses. Check the original user instructions and existing work before sending actionable work back to its owner. Do not start a duplicate turn.";
 
 /**
  * Queues one message to the caller once a run it started in another thread, and the work that run
@@ -90,32 +82,27 @@ export const notifyWhenRunEnds = Effect.fn("mcp.notifyWhenRunEnds")(
       caller.limitRecovery != null
     )
       return;
-    const { status } = completion;
-    // A restart, steering or delegated work can make several waiters converge on one result.
-    // Use the effective execution for the durable command receipt, retaining old single-run ids.
-    const key = `${environmentId ?? "here"}:${started.threadId}:${completion.id}`;
-    const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
-    yield* threads.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make(`server:launch-notice:${key}`),
-      threadId: started.callerId,
-      messageId: MessageId.make(`message:launch-notice:${key}`),
-      text: `The thread you ${started.answersFor ? "put to work" : "launched"}, ${started.link ?? started.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${started.threadId}${where}.${started.answersFor ? STOPPED_BELOW_YOU : ""}`,
-      notification: {
-        source: { kind: "system" },
-        outcome:
-          status === "completed" || status === "failed"
-            ? status
-            : status === "cancelled" || status === "interrupted"
-              ? "cancelled"
-              : "unknown",
-        summary: `${started.answersFor ? "Office thread" : "Launched thread"} ${status}`,
-      },
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "agent",
-      creationSource: "server",
-    });
+    if (started.answersFor && environmentId === undefined) {
+      const current = yield* threads.getThreadShell(started.threadId);
+      if (
+        !current ||
+        current.archivedAt !== null ||
+        current.deletedAt !== null ||
+        (current.nestedUnderThreadId != null && current.nestedUnderThreadId !== caller.id) ||
+        officeWatching(current) ||
+        officePaused(current) ||
+        officeNeedsDecision(current) ||
+        current.snoozedUntil != null ||
+        current.limitRecovery != null ||
+        current.pendingRuntimeRequest != null ||
+        (current.latestRunId && current.latestRunId !== completion.id) ||
+        officeNeedsDecision(caller) ||
+        officePaused(caller) ||
+        caller.pendingRuntimeRequest != null
+      )
+        return;
+    }
+    yield* deliverRunNotice(threads, started, completion, environmentId);
   },
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );

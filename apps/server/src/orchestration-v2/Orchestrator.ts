@@ -13491,8 +13491,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
-          createdBy: "user" as const,
-          creationSource: "server" as const,
+          // Keep the stamped responder just as for live replies. A new run is not
+          // evidence that the answer came from a person.
+          createdBy: command.createdBy ?? ("system" as const),
+          creationSource: command.creationSource ?? ("server" as const),
           dispatchMode,
         };
         yield* dispatchMessage(answer, events, effects);

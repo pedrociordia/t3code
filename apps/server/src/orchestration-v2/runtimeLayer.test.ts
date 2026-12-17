@@ -1,3 +1,4 @@
+import { officeNeedsDecision } from "@t3tools/shared/officeFollowUps";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -97,9 +98,12 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
+import { deliverRunNotice, reviewPending } from "./runNotice.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { DocumentText } from "../provider/DocumentText.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
@@ -393,7 +397,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
   ),
 );
 
-const layerTest = Layer.mergeAll(
+const layerTestServices = Layer.mergeAll(
   RuntimeLayer.layer,
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
@@ -406,13 +410,15 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerPlatformTest),
 );
+
+const layerTest = layerTestServices.pipe(Layer.provide(SqlitePersistence.layerMemory));
 
 const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -2392,6 +2398,151 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     return { requestId, nodeId, itemId };
   });
 
+  it.effect.each(["web", "mobile", "mcp", "unknown", "live"] as const)(
+    "keeps the actual responder for an office Input from %s",
+    (responder) =>
+      Effect.gen(function* () {
+        const { o, sink, threads, next, finish, assign } = yield* prepareReview;
+        const live = responder === "live";
+        const human = live || responder === "web" || responder === "mobile";
+        const now = yield* DateTime.now;
+        const providerSessionId = ProviderSessionId.make("input-session");
+        let runId: RunId | null = null;
+        if (live) {
+          yield* assign(false, "Choose a test color.");
+          runId = (yield* o.getThreadProjection(worker)).runs.at(-1)!.id;
+          yield* sink.write({
+            commandId: next(),
+            events: [
+              {
+                type: "provider-session.attached",
+                id: EventId.make(next()),
+                threadId: worker,
+                driver,
+                occurredAt: now,
+                payload: {
+                  id: providerSessionId,
+                  driver,
+                  providerInstanceId: modelSelection.instanceId,
+                  status: "ready",
+                  cwd: "/workspace/project",
+                  model: modelSelection.model,
+                  capabilities: CodexProviderCapabilities,
+                  createdAt: now,
+                  updatedAt: now,
+                  lastError: null,
+                },
+              },
+            ],
+          });
+        }
+        const { requestId } = yield* seedPendingQuestion(
+          worker,
+          runId,
+          live ? { type: "live", providerSessionId } : { type: "message" },
+        );
+        yield* sink.write({
+          commandId: next(),
+          events: [
+            {
+              type: "message.updated",
+              id: EventId.make(next()),
+              threadId: worker,
+              occurredAt: now,
+              payload: {
+                id: MessageId.make(next()),
+                threadId: worker,
+                runId,
+                nodeId: null,
+                role: "assistant",
+                text: "**Status:** ready.\n\n**Waiting on you:**\n- Which color?",
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const shell = Effect.map(o.getThreadShell(worker), (v) => v!);
+        assert.isTrue(officeNeedsDecision(yield* shell));
+        yield* TestClock.adjust("1 second");
+        const actor = responder === "mcp" ? "agent" : human ? "user" : "system";
+        const source = live ? "web" : responder === "unknown" ? "server" : responder;
+        const respond = {
+          type: "runtime-request.respond" as const,
+          commandId: next(),
+          threadId: worker,
+          requestId,
+          answers: { color: "Blue", sizes: ["Small"], note: "" },
+        };
+        const command = human
+          ? ThreadManagementService.withCreationProvenance(respond, {
+              createdBy: "user",
+              creationSource: source,
+            })
+          : responder === "mcp"
+            ? { ...respond, createdBy: "agent" as const, creationSource: "mcp" as const }
+            : respond;
+        const reply = human
+          ? ThreadMessageIntake.dispatchCommand(command, { managesProviders: false }).pipe(
+              Effect.provideService(DocumentText, {
+                ensure: () => Effect.die("Unexpected document in text reply"),
+              }),
+              Effect.provide(Layer.merge(layerServerConfig, NodeServices.layer)),
+            )
+          : threads.dispatch(command);
+        const accepted = yield* reply;
+        assert.equal((yield* reply).sequence, accepted.sequence);
+        const result = yield* o.getThreadProjection(worker);
+        const response = result.messages.find((m) => m.id === "async-answer:" + requestId);
+        assert.equal(response?.createdBy, actor);
+        assert.equal(response?.creationSource, source);
+        assert.lengthOf(result.runs, 1);
+        assert.equal(result.runtimeRequests.find((r) => r.id === requestId)?.status, "resolved");
+        const notifications = Effect.map(o.getThreadProjection(director), (p) =>
+          p.messages.filter((m) => m.notification),
+        );
+        assert.isEmpty(yield* notifications);
+        const delivery = yield* directorNotices;
+        const ended = yield* finish(worker);
+        if (human) assert.include(yield* Queue.take(delivery), ended.id);
+        if (live) assert.equal(ended.id, runId);
+        yield* TestClock.adjust("1 second");
+        assert.isNull((yield* shell).pendingRuntimeRequest);
+        assert.equal(officeNeedsDecision(yield* shell), !human);
+        const notices = yield* notifications;
+        assert.lengthOf(notices, human ? 1 : 0);
+        if (human) assert.include(notices[0]!.id, ended.id);
+        else {
+          // A generic server message cannot create direct work, even under a lookalike id.
+          yield* threads.dispatch({
+            type: "message.dispatch",
+            commandId: next(),
+            threadId: worker,
+            messageId: MessageId.make("async-answer:other"),
+            text: "Update",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "server",
+            dispatchMode: { type: "queue_after_active" },
+          });
+          yield* finish(worker);
+          yield* TestClock.adjust("1 second");
+          assert.isEmpty(yield* notifications);
+          yield* assign(false, "A new direct task");
+          const fresh = yield* finish(worker);
+          assert.include(yield* Queue.take(delivery), fresh.id);
+          yield* TestClock.adjust("1 second");
+          const seen = yield* notifications;
+          assert.lengthOf(seen, 1);
+          assert.include(seen[0]!.id, fresh.id);
+        }
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
+
   it.effect("answers an async question after its provider exits and commits the answer once", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3069,6 +3220,336 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
     ],
   });
   return { runId, pagePath };
+});
+
+const lead = ThreadId.make("Ash - Lead");
+const director = ThreadId.make("Pikachu - Desarrollo");
+const worker = ThreadId.make("Raichu 1 - Check [Studio]");
+const directorNotices = Effect.gen(function* () {
+  const o = yield* Orchestrator.OrchestratorV2;
+  const notices = yield* Queue.unbounded<MessageId>();
+  yield* o.streamDomainEvents.pipe(
+    Stream.runForEach((event) =>
+      event.threadId === director && event.type === "message.updated" && event.payload.notification
+        ? Queue.offer(notices, event.payload.id)
+        : Effect.void,
+    ),
+    Effect.forkScoped,
+  );
+  yield* Effect.yieldNow;
+  return notices;
+});
+const prepareReview = Effect.gen(function* () {
+  const o = yield* Orchestrator.OrchestratorV2;
+  const projectId = ProjectId.make("office-delivery");
+  yield* seedProject({
+    projectId,
+    title: "Office",
+    workspaceRoot: "/workspace/project",
+    defaultModelSelection: null,
+    createdAt: "2026-09-07T00:00:00.000Z",
+  });
+  let sequence = 0;
+  const next = () => CommandId.make("office-delivery-" + ++sequence);
+  const create = (
+    title: string,
+    office?: { role: "lead" } | { role: "director" | "worker"; departmentId: string },
+  ) =>
+    o.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      projectId,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      commandId: next(),
+      threadId: ThreadId.make(title),
+      title,
+      ...(office ? { office } : {}),
+    });
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const sink = yield* EventSink.EventSinkV2;
+  yield* create(lead, { role: "lead" });
+  yield* create(director, { role: "director", departmentId: "desarrollo" });
+  yield* create(worker, { role: "worker", departmentId: "desarrollo" });
+  const finish = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const run = (yield* o.getThreadProjection(threadId)).runs.at(-1)!;
+    const now = yield* DateTime.now;
+    const result = { ...run, status: "completed" as const, startedAt: now, completedAt: now };
+    yield* sink.write({
+      commandId: next(),
+      events: [
+        {
+          id: EventId.make(next()),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: result,
+        },
+      ],
+    });
+    return result;
+  });
+  const assign = (byDirector: boolean, text: string) =>
+    threads.dispatch({
+      type: "message.dispatch",
+      commandId: next(),
+      threadId: worker,
+      messageId: MessageId.make(next()),
+      text,
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      ...(byDirector
+        ? { createdBy: "agent" as const, creationSource: "mcp" as const, senderThreadId: director }
+        : { createdBy: "user" as const, creationSource: "web" as const }),
+    });
+  // Every new layer records its launch time. Never rewind into the previous run.
+  yield* TestClock.setTime(
+    Math.max(
+      DateTime.toEpochMillis(yield* DateTime.now) + 1000,
+      DateTime.toEpochMillis(DateTime.makeUnsafe("2040-01-03T00:00:00.000Z")),
+    ),
+  );
+  return { o, sink, threads, next, finish, assign };
+});
+
+it.layer(SqlitePersistence.layerMemory)("Review continuity", (it) => {
+  it.effect("reads a held review after service restart without replaying or waking history", () =>
+    Effect.gen(function* () {
+      const heldId = yield* Effect.gen(function* () {
+        const { o, threads, next, finish, assign } = yield* prepareReview;
+        yield* threads.dispatch({
+          type: "message.dispatch",
+          commandId: next(),
+          threadId: director,
+          messageId: MessageId.make(next()),
+          text: "Another decision",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* assign(false, "Check the draft");
+        const held = yield* finish(worker);
+        yield* TestClock.adjust("1 second");
+        assert.isTrue(yield* reviewPending(threads, director, worker, held.id));
+        assert.lengthOf((yield* o.getThreadProjection(director)).messages, 1);
+        return held.id;
+      }).pipe(Effect.provide(Layer.fresh(layerTestServices)));
+      const inspect = Effect.gen(function* () {
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const o = yield* Orchestrator.OrchestratorV2;
+        assert.isTrue(yield* reviewPending(threads, director, worker, heldId));
+        assert.isFalse(yield* reviewPending(threads, lead, worker, heldId));
+        assert.lengthOf((yield* o.getThreadProjection(director)).messages, 1);
+        assert.lengthOf((yield* o.getThreadProjection(worker)).runs, 1);
+      });
+      yield* inspect.pipe(Effect.provide(Layer.fresh(layerTestServices)));
+      // Simulate the original waiter's late completion and then rebuild again.
+      // No automatic startup replay is involved in either lookup.
+      const lateNotice = Effect.gen(function* () {
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        yield* deliverRunNotice(
+          threads,
+          { callerId: director, threadId: worker, answersFor: true },
+          { id: heldId, status: "completed" },
+        );
+        assert.isFalse(yield* reviewPending(threads, director, worker, heldId));
+        const o = yield* Orchestrator.OrchestratorV2;
+        assert.lengthOf(
+          (yield* o.getThreadProjection(director)).messages.filter(
+            (m) => m.notification !== undefined,
+          ),
+          1,
+        );
+        assert.lengthOf((yield* o.getThreadProjection(worker)).runs, 1);
+      });
+      yield* lateNotice.pipe(Effect.provide(Layer.fresh(layerTestServices)));
+      yield* lateNotice.pipe(Effect.provide(Layer.fresh(layerTestServices)));
+    }),
+  );
+});
+
+it.layer(layerTest)("Office notifications", (it) => {
+  it.effect(
+    "delivers direct and watched work to a director once per effective run and preserves its owner",
+    () =>
+      Effect.gen(function* () {
+        const { o, sink, threads, next, finish, assign } = yield* prepareReview;
+        const pr = { threadId: worker, host: "github.com", repository: "sample/demo", number: 3 };
+        yield* o.dispatch({
+          type: "thread.pull-request.link",
+          commandId: next(),
+          ...pr,
+          source: "manual",
+          url: "https://github.com/sample/demo/pull/3",
+        });
+        const sync = (state: "open" | "merged") =>
+          o.dispatch({
+            type: "thread.pull-request-link.sync",
+            commandId: next(),
+            ...pr,
+            snapshot: {
+              state,
+              title: "Review",
+              headBranch: "local",
+              baseBranch: "main",
+              isDraft: state === "open",
+              updatedAt: null,
+              syncedAt: "2026-10-13T12:00:00.000Z",
+            },
+            stack: null,
+          });
+        yield* sync("open");
+        const count = Effect.map(
+          o.getThreadProjection(director),
+          (p) => p.messages.filter((m) => m.notification !== undefined).length,
+        );
+        const notices = yield* directorNotices;
+        yield* assign(false, "Prepare a draft only.");
+        yield* finish(worker);
+        yield* Queue.take(notices);
+        assert.equal(yield* count, 1);
+        const check = (yield* o.getThreadProjection(director)).messages.at(-1)!;
+        assert.include(check.text, "same worker");
+        assert.include(check.text, worker);
+        assert.lengthOf((yield* o.getThreadProjection(worker)).runs, 1);
+        yield* finish(director);
+        yield* assign(true, "Complete authorized tests and report. Do not release.");
+        yield* o.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: next(),
+          ...pr,
+          watching: true,
+          checksPending: true,
+        });
+        const watchStartedAt = (yield* o.getThreadShell(worker))!.pullRequests![0]!.watch!
+          .startedAt;
+        const waiting = yield* finish(worker);
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* count, 1);
+        const archive = () =>
+          o.dispatch({ type: "thread.archive", commandId: next(), threadId: worker });
+        assert.isTrue((yield* archive().pipe(Effect.result))._tag === "Failure");
+        yield* o.dispatch({
+          type: "thread.pull-request-watch.sync",
+          commandId: next(),
+          ...pr,
+          startedAt: watchStartedAt,
+          watch: null,
+          wake: {
+            messageId: MessageId.make(next()),
+            text: "Checks passed.",
+            notification: {
+              source: { kind: "monitor" },
+              outcome: "completed",
+              summary: "Checks passed",
+            },
+          },
+        });
+        yield* sync("merged");
+        const after = yield* finish(worker);
+        assert.notEqual(after.id, waiting.id);
+        yield* Queue.take(notices);
+        assert.equal(yield* count, 2);
+        yield* finish(director);
+        const result = yield* o.getThreadProjection(worker);
+        assert.lengthOf(result.runs, 3);
+        assert.equal(result.thread.nestedUnderThreadId, director);
+        assert.isNull(result.thread.archivedAt);
+        const askDirector = () =>
+          threads.dispatch({
+            type: "message.dispatch",
+            commandId: next(),
+            threadId: director,
+            messageId: MessageId.make(next()),
+            text: "Review only",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        // A completion in another seat cannot answer the director's own question.
+        yield* askDirector();
+        const request = (yield* o.getThreadProjection(director)).runs.at(-1)!;
+        const at = yield* DateTime.now;
+        yield* sink.write({
+          commandId: next(),
+          events: [
+            {
+              type: "message.updated",
+              id: EventId.make(next()),
+              threadId: director,
+              runId: request.id,
+              occurredAt: at,
+              payload: {
+                id: MessageId.make(next()),
+                threadId: director,
+                runId: request.id,
+                nodeId: null,
+                role: "assistant",
+                text: "**Status:** ready.\n\n**Waiting on you:**\n- Approve the other change",
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: at,
+                updatedAt: at,
+              },
+            },
+          ],
+        });
+        yield* finish(director);
+        assert.deepEqual((yield* o.getThreadShell(director))?.officeReport?.needsUser, [
+          "Approve the other change",
+        ]);
+        yield* assign(false, "Check the new deliverable");
+        const parked = yield* finish(worker);
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* count, 2);
+        assert.isTrue(yield* reviewPending(threads, director, worker, parked.id));
+        yield* askDirector();
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* count, 2);
+        yield* finish(director);
+        const released = yield* Queue.take(notices);
+        assert.include(released, parked.id);
+        assert.equal(yield* count, 3);
+        assert.isFalse(yield* reviewPending(threads, director, worker, parked.id));
+        // The director is already reviewing this worker when another finish arrives.
+        yield* assign(false, "Confirm final evidence");
+        const later = yield* finish(worker);
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* count, 3);
+        yield* finish(director);
+        assert.include(yield* Queue.take(notices), later.id);
+        yield* finish(director);
+        // Replaying the same recorded execution after the director becomes free is harmless.
+        yield* sink.write({
+          commandId: next(),
+          events: [
+            {
+              id: EventId.make(next()),
+              type: "run.updated",
+              threadId: worker,
+              runId: later.id,
+              occurredAt: yield* DateTime.now,
+              payload: later,
+            },
+          ],
+        });
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* count, 4);
+        assert.lengthOf((yield* o.getThreadProjection(worker)).runs, 5);
+        yield* archive();
+        assert.isNotNull((yield* o.getThreadShell(worker))?.archivedAt);
+        assert.isNull((yield* o.getThreadShell(director))?.archivedAt);
+      }),
+  );
 });
 
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {

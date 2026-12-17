@@ -39,6 +39,10 @@ it("keeps direct requests with the specialist in every department", () => {
           "workflows",
           "who did",
           "what you checked",
+          "same worker",
+          "CI",
+          "push",
+          "memory",
         ]) {
           assert.include(text, word);
         }

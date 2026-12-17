@@ -7,6 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
+import { memberState } from "../mcp/toolkits/office/handlers.ts";
 import { officeFollowUps } from "@t3tools/shared/officeFollowUps";
 
 const NOW = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
@@ -165,6 +166,80 @@ describe("officeFollowUps", () => {
     ]) {
       assert.deepEqual(plan(NOW_MS, [member("one", "worker", change)]), []);
     }
+  });
+
+  it("routes an open draft after a successful turn but never competes with a live watch", () => {
+    const pr = {
+      host: "github.com",
+      repository: "sample/demo",
+      number: 5,
+      url: "https://github.com/sample/demo/pull/5",
+      linkedAt: at(110),
+      source: "manual",
+      stack: null,
+      snapshot: {
+        state: "open",
+        title: "Draft",
+        headBranch: "local",
+        baseBranch: "main",
+        isDraft: true,
+        updatedAt: null,
+        syncedAt: at(61),
+      },
+    };
+    const watch = {
+      startedAt: at(65),
+      headSha: null,
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      remarksThrough: at(64),
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    };
+    const pending = {
+      status: "completed",
+      pullRequests: [pr],
+      officeReport: { text: "Draft ready", needsUser: [], at: at(60) },
+    };
+    const worker = (extras: Record<string, unknown> = {}) =>
+      member("draft", "worker", { ...pending, ...extras });
+    assert.deepEqual(told([director, worker()]), [["director", ["draft"]]]);
+    const older = { officeReport: { text: "Older", needsUser: ["Reply"], at: at(101) } };
+    assert.equal(
+      memberState(worker({ ...older, activeRunId: "newer", status: "running" })),
+      "working",
+    );
+    assert.equal(
+      memberState(worker({ ...older, pullRequests: [{ ...pr, watch }] })),
+      "watching_pr",
+    );
+    assert.equal(
+      memberState(worker({ officeReport: { text: "Current", needsUser: ["Choose"], at: at(60) } })),
+      "waiting_for_user",
+    );
+    for (const extras of [
+      { pullRequests: [{ ...pr, watch }] },
+      { pullRequests: [{ ...pr, snapshot: { ...pr.snapshot, state: "merged" } }] },
+      { goal: { objective: "test", status: "paused" } },
+      { snoozedUntil: at(-10) },
+      { officeReport: { text: "Decision", needsUser: ["Confirm"], at: at(60) } },
+      { latestRunRequestedAt: at(200), latestRunStartedAt: at(135) },
+      { activeRunId: "newer", status: "running" },
+    ])
+      assert.deepEqual(told([director, worker(extras)]), []);
+    assert.deepEqual(
+      told([
+        director,
+        worker({ officeReport: { text: "Older", needsUser: ["Reply"], at: at(101) } }),
+      ]),
+      [["director", ["draft"]]],
+    );
+    assert.deepEqual(
+      told([director, worker({ pullRequests: [], goal: { objective: "test", status: "active" } })]),
+      [["director", ["draft"]]],
+    );
   });
 
   it("waits for a busy director and skips a department without one", () => {

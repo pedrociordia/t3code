@@ -15,6 +15,10 @@ Start a new thread and choose a seat under the composer:
 
 The seat writes the thread's name and places it under whoever it answers to. Completing work never retires a director or the lead. Keep their seat, history and team for a handover. A deliberate departure requires an empty seat with no work or decisions pending.
 
+## Finding a team
+
+Every team starts folded, even when you reopen a worker chat. Click a director to open their chat, panel and team. Only that team expands. Workers stay together under their own department when their activity, project or status changes. Selecting another worker there keeps it open. Choosing the lead, another director or clicking outside closes it. Restoring an old link in the list does not change the stored conversation.
+
 ## Change a seat
 
 Choose **Office seat…** in a thread's menu to change its Pokémon, department, task or client. The name, portrait, instructions and skills follow from the next message. **Leave the office** turns it back into a plain chat.
@@ -41,6 +45,12 @@ Departments belong to the computer that runs the server, so every device connect
 
 [Outside agents](./outside-agents.md) can run the office too: read who is busy, open and change seats, and, with **Full access**, change departments.
 
-## Reviewing a stopped assignment
+## Reviewing an assignment
 
-The existing failure row shows when a new failed turn has been idle for 30 minutes. The director sees its stable reviewRunId in the next office read. Repeated reads show the same state, without sending messages or scheduling work. Only a request started here since launch qualifies. A stop, a pending decision, a later report, a quota or permission error, and recovered earlier work are excluded. Check the latest directions before returning authorized work to the same worker. Restoring a conversation does not repeat an assignment.
+Review each new finish, including success, and check again after CI. Work started directly by the user reaches the department director as well. A retry of the same effective run uses the same notice receipt. A new run has its own receipt. Restoring history never reissues a request.
+
+The director reads the original request, current approvals and latest evidence. Return unfinished authorized work to the same worker. Leave a live PR watch to its owner. Keep pauses and outside decisions visible. Confirm tests, authorized upload, delivery at the destination and an updated handoff before archiving a finished worker. A draft alone does not complete a release. Neither a finish nor a forwarded message grants permission.
+
+The next office read can also flag an unattended failure, an active goal or an open PR after 30 minutes. Its reviewRunId identifies one execution. Reading the state does not send anything. Activity, pending decisions, scheduled stops, quota or permission errors, monitored checks and pre-launch work are excluded.
+
+When another decision or an active turn prevents review, the director receives the notice when free. If the service restarts in between, `t3_office_read` can still show the held `reviewRunId` for the latest execution in that director's team. This is a read-only handoff. Startup does not resend a message, restart a worker or scan old runs. Check a current pause or PR watch before intervening.

@@ -1,4 +1,9 @@
-import * as DateTime from "effect/DateTime";
+import {
+  officeWatching,
+  officeOpenWork,
+  officePaused,
+  officeNeedsDecision,
+} from "@t3tools/shared/officeFollowUps";
 import type {
   OfficeDepartment,
   OrchestrationV2AppThread,
@@ -26,10 +31,10 @@ export const hasOfficeObligation = (thread: Shell) =>
   !!thread.blockedOnThreadWait ||
   thread.limitRecovery != null ||
   thread.snoozedUntil != null ||
-  (thread.officeReport != null &&
-    thread.officeReport.needsUser.length > 0 &&
-    (thread.latestUserAuthoredMessageAt == null ||
-      !DateTime.isGreaterThan(thread.latestUserAuthoredMessageAt, thread.officeReport.at)));
+  officeWatching(thread) ||
+  officeOpenWork(thread) ||
+  officePaused(thread) ||
+  officeNeedsDecision(thread);
 
 /** Decide against the live roster, including quiet seats and workers with a missing link.
  * The caller commits both seat and nesting in the same event while holding the roster lock.

@@ -32,7 +32,15 @@ const shared = {
 export const OfficeMember = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
-  state: Schema.Literals(["working", "waiting_for_user", "failed", "idle", "settled"]),
+  state: Schema.Literals([
+    "working",
+    "waiting_for_user",
+    "watching_pr",
+    "paused",
+    "failed",
+    "idle",
+    "settled",
+  ]),
   idleDays: Schema.Number,
   reviewRunId: Schema.optional(RunId),
 });
@@ -40,7 +48,7 @@ export const OfficeMember = Schema.Struct({
 const OfficeReadTool = Tool.make("t3_office_read", {
   ...shared,
   description:
-    "List the office: the lead, each department with its director and workers, and each one's state and idle days. A reviewRunId identifies one stalled run to check, never permission to restart it. An empty `directors` is a vacant seat. Open a seat with `t3_thread_launch` and its `office`.",
+    "List the office: the lead, each department with its director and workers, and each one's state and idle days. A watching_pr seat already has a monitor. Do not repeat its work. A reviewRunId identifies a deferred review or stalled run to check, never permission to restart it. An empty `directors` is a vacant seat. Open a seat with `t3_thread_launch` and its `office`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     departmentId: Schema.optional(OfficeDepartmentId),

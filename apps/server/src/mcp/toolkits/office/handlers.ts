@@ -1,4 +1,10 @@
-import { officeFollowUps } from "@t3tools/shared/officeFollowUps";
+import { reviewPending } from "../../../orchestration-v2/runNotice.ts";
+import {
+  officeFollowUps,
+  officeWatching,
+  officeNeedsDecision,
+  officePaused,
+} from "@t3tools/shared/officeFollowUps";
 import {
   OfficeDepartment,
   OfficeDepartmentId,
@@ -29,9 +35,14 @@ import { OfficeToolkit, type OfficeMember } from "./tools.ts";
 
 const DAY_MS = 86_400_000;
 
-const memberState = (shell: OrchestrationV2ThreadShell): (typeof OfficeMember.Type)["state"] => {
+export const memberState = (
+  shell: OrchestrationV2ThreadShell,
+): (typeof OfficeMember.Type)["state"] => {
   if (shell.pendingRuntimeRequest !== null) return "waiting_for_user";
   if (shell.activeRunId !== null || shell.activityRunStatus != null) return "working";
+  if (officeNeedsDecision(shell)) return "waiting_for_user";
+  if (officeWatching(shell)) return "watching_pr";
+  if (officePaused(shell) || shell.snoozedUntil != null) return "paused";
   if (shell.status === "failed") return "failed";
   return shell.settledOverride === "settled" ? "settled" : "idle";
 };
@@ -57,6 +68,19 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
         (group) => group.director.id === caller?.id,
       );
       const reviewIds = new Set(review?.stopped.map((worker) => worker.id));
+      const roster = officeRoster(shells, office.departments);
+      const team = roster.rooms.find(
+        (room) => room.directors.length === 1 && room.directors[0]?.id === caller?.id,
+      );
+      if (caller && team && (!departmentId || team.department.id === departmentId)) {
+        for (const worker of team.workers) {
+          if (
+            worker.latestRunId &&
+            (yield* reviewPending(threads, caller.id, worker.id, worker.latestRunId))
+          )
+            reviewIds.add(worker.id);
+        }
+      }
       const member = (shell: OrchestrationV2ThreadShell) => ({
         threadId: shell.id,
         title: shell.title,
@@ -64,7 +88,6 @@ export const layer = McpToolAccess.toLayer(OfficeToolkit, {
         ...(reviewIds.has(shell.id) && shell.latestRunId ? { reviewRunId: shell.latestRunId } : {}),
         idleDays: Math.max(0, Math.floor((now - DateTime.toEpochMillis(shell.updatedAt)) / DAY_MS)),
       });
-      const roster = officeRoster(shells, office.departments);
       return {
         leads: roster.leads.map(member),
         departments: roster.rooms
