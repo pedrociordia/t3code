@@ -505,6 +505,53 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   ),
 );
 
+it.effect("a worker launched by a thread takes the model its project names", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const projectModel = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "xhigh" }],
+      };
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        overrideModel: projectModel,
+        providers: ["claudeAgent", "codex"].map((driver) => ({
+          instanceId: ProviderInstanceId.make(driver),
+          driver: ProviderDriverKind.make(driver),
+          enabled: true,
+          installed: true,
+          status: "ready",
+          version: null,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        })),
+        callerThread: {
+          ...liveThreadShell(ThreadId.make("thread:lead"), {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:lead"),
+          }),
+          projectId: ProjectId.make("project:client-target"),
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          },
+        },
+      });
+      yield* call("t3_thread_launch", { projectId, title: "Worker" });
+
+      expect(launched[0]?.modelSelection).toEqual(projectModel);
+    }),
+  ),
+);
+
 it.effect("a client opens an office seat with the title and instructions of its department", () =>
   Effect.scoped(
     Effect.gen(function* () {
