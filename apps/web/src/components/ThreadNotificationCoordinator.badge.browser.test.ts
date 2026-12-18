@@ -316,6 +316,11 @@ it.each(["hasPendingApprovals"] as const)(
     await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
     expect(state.badge).toHaveBeenLastCalledWith(1);
     const notification = TestNotification.sent[0]!;
+    const icon = new Image();
+    icon.src = notification.options.icon!;
+    await icon.decode();
+    expect(icon.naturalWidth).toBe(180);
+    expect(notification.options.silent).toBe(true);
     notification.dispatchEvent(new Event("click"));
     expect(state.navigate).toHaveBeenCalledWith({
       to: "/$environmentId/$threadId",
@@ -572,5 +577,6 @@ it("says once that a full account handed its threads to the next one", async () 
   state.shells.set("one", on("claude_two", "claude_two", "claude_one"));
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]!.title).toBe("Switched to Second");
+  expect(TestNotification.sent[0]!.options.icon).toBeTruthy();
   expect(TestNotification.sent[0]!.options.body).toBe("First has used 92% of its limit.");
 });

@@ -7,6 +7,7 @@ import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { getClientSettings } from "~/hooks/useSettings";
 import { observedPullRequestTitle, pullRequestEnvironment } from "~/state/pullRequests";
 import {
+  createDesktopNotification,
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
@@ -149,7 +150,7 @@ function watchGuideRun(
     )
       return;
     try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
+      const notification = createDesktopNotification(title, { body, tag: `guide:${runKey}` });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();

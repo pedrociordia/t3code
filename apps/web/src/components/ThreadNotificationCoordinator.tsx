@@ -29,6 +29,7 @@ import { serverEnvironment } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
+  createDesktopNotification,
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
@@ -280,12 +281,11 @@ export function startThreadNotifications(
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
-      const notification = new Notification(title, {
+      const notification = createDesktopNotification(title, {
         body: thread.title,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
-        silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && windows,
       });
@@ -347,7 +347,7 @@ export function startThreadNotifications(
     )
       return;
     try {
-      const notification = new Notification(title, { body: description, silent: true });
+      const notification = createDesktopNotification(title, { body: description });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
