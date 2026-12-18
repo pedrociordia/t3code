@@ -368,7 +368,7 @@ const clientKey = (name: string) =>
     .trim()} `;
 
 /** "Estevano" names the same client as "ESTEVANO Hoteles"; "WeSound" does not. */
-export function sameOfficeClient(left: string, right: string): boolean {
+function sameOfficeClient(left: string, right: string): boolean {
   const a = clientKey(left);
   const b = clientKey(right);
   return a.trim() !== "" && b.trim() !== "" && (a.includes(b) || b.includes(a));

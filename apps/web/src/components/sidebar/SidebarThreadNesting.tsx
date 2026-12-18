@@ -7,7 +7,7 @@ import {
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { cn } from "~/lib/utils";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -16,91 +16,68 @@ import { Button } from "../ui/button";
 import type { OfficeTeamStanding } from "./officeRooms";
 
 const COLLAPSED_NESTS_KEY = "t3code:sidebar:collapsed-nests";
-const CollapsedNestKeys = Schema.Array(Schema.String);
-const MAX_COLLAPSED_NESTS = 200;
-const NO_COLLAPSED_NESTS: ReadonlyArray<string> = [];
+const OPEN_DEPARTMENTS_KEY = "t3code:sidebar:open-departments";
+const NestKeys = Schema.Array(Schema.String);
+const MAX_NEST_KEYS = 200;
+const NO_NEST_KEYS: ReadonlyArray<string> = [];
 
-/** The per-device set of threads whose nested threads the user closed. */
-function useCollapsedNests() {
-  const [stored, setStored] = useLocalStorage(
-    COLLAPSED_NESTS_KEY,
-    NO_COLLAPSED_NESTS,
-    CollapsedNestKeys,
-  );
-  const toggleNest = (threadKey: string) => {
-    setStored((keys) =>
-      keys.includes(threadKey)
-        ? keys.filter((key) => key !== threadKey)
-        : [...keys, threadKey].slice(-MAX_COLLAPSED_NESTS),
-    );
+function useNestKeys(storageKey: string) {
+  const [stored, setStored] = useLocalStorage(storageKey, NO_NEST_KEYS, NestKeys);
+  const update = (threadKey: string, action: "toggle" | "add" = "toggle") => {
+    setStored((keys) => {
+      if (!keys.includes(threadKey)) return [...keys, threadKey].slice(-MAX_NEST_KEYS);
+      return action === "add" ? keys : keys.filter((key) => key !== threadKey);
+    });
   };
-  return { collapsedKeys: new Set(stored), toggleNest };
+  return { keys: new Set(stored), update };
 }
 
-/** A department stays open across chat changes within its room. Other nests keep their saved state. */
+/** Departments start closed. Other nests start open. Both remember each row independently. */
 export function useSidebarFolds(directorKeys: ReadonlySet<string>, leadKeys: ReadonlySet<string>) {
-  const { collapsedKeys, toggleNest } = useCollapsedNests();
-  const [openDirectorKey, setOpenDirectorKey] = useState<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to clicks outside the sidebar while a department is open
+  const collapsed = useNestKeys(COLLAPSED_NESTS_KEY);
+  const open = useNestKeys(OPEN_DEPARTMENTS_KEY);
+  const hasOpenDepartment = [...directorKeys].some((key) => open.keys.has(key));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep a wrapped keyboard label from moving the pointer target before release
   useEffect(() => {
-    if (openDirectorKey === null) return;
-    // Wait for the click: folding on pointerdown can move the intended target before pointerup.
-    // A drop opens its destination before the browser clicks the rows' common ancestor.
-    let pressed: EventTarget | null = null;
-    // A keyboard-focused label can wrap. Keep its height until pointerup has hit its target.
+    if (!hasOpenDepartment) return;
     let heldRow: Element | null = null;
     const release = () => {
       heldRow?.removeAttribute("data-hold-title");
       heldRow = null;
     };
-    const rememberPress = (event: PointerEvent) => {
+    const rememberPress = () => {
       release();
-      pressed = event.target;
       const active = document.activeElement;
       if (active?.matches("[data-sidebar-row]:focus-visible")) {
         heldRow = active;
         heldRow.setAttribute("data-hold-title", "");
       }
     };
-    const closeOutside = (event: MouseEvent) => {
-      if (event.detail > 0 && event.target !== pressed) return;
-      const room =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>("[data-office-director]")
-          : null;
-      if (room?.dataset.officeDirector !== openDirectorKey) setOpenDirectorKey(null);
-    };
     document.addEventListener("pointerdown", rememberPress, true);
     document.addEventListener("pointerup", release, true);
     document.addEventListener("pointercancel", release, true);
-    document.addEventListener("click", closeOutside, true);
     return () => {
       release();
       document.removeEventListener("pointerdown", rememberPress, true);
       document.removeEventListener("pointerup", release, true);
       document.removeEventListener("pointercancel", release, true);
-      document.removeEventListener("click", closeOutside, true);
     };
-  }, [openDirectorKey]);
+  }, [hasOpenDepartment]);
   return {
     collapsedKeys: new Set([
-      ...[...collapsedKeys].filter((key) => !directorKeys.has(key) && !leadKeys.has(key)),
-      ...[...directorKeys].filter((key) => key !== openDirectorKey),
+      ...[...collapsed.keys].filter((key) => !directorKeys.has(key) && !leadKeys.has(key)),
+      ...[...directorKeys].filter((key) => !open.keys.has(key)),
     ]),
     // Stable: every row takes it.
     toggleNest: useStableCallback((threadKey: string) => {
-      if (directorKeys.has(threadKey))
-        setOpenDirectorKey((open) => (open === threadKey ? null : threadKey));
-      else if (!leadKeys.has(threadKey)) toggleNest(threadKey);
+      if (directorKeys.has(threadKey)) open.update(threadKey);
+      else if (!leadKeys.has(threadKey)) collapsed.update(threadKey);
     }),
     toggleDepartment: (threadKey: string) => {
-      if (directorKeys.has(threadKey))
-        setOpenDirectorKey((open) => (open === threadKey ? null : threadKey));
-      else if (leadKeys.has(threadKey)) setOpenDirectorKey(null);
+      if (directorKeys.has(threadKey)) open.update(threadKey);
     },
     openDepartment: (threadKey: string) => {
-      if (directorKeys.has(threadKey)) setOpenDirectorKey(threadKey);
-      else if (leadKeys.has(threadKey)) setOpenDirectorKey(null);
+      if (directorKeys.has(threadKey)) open.update(threadKey, "add");
     },
   };
 }

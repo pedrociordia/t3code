@@ -2,6 +2,8 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
+import appIconUrl from "../../../assets/prod/t3-black-web-apple-touch-180.png";
+
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
   off: msg({ context: "notification setting, no notifications or sound" })`Off`,
@@ -16,6 +18,10 @@ export function hasNotificationSound(mode: NotificationMode) {
 
 export function hasDesktopNotifications(mode: NotificationMode) {
   return mode === "notifications" || mode === "notifications-and-sound";
+}
+
+export function createDesktopNotification(title: string, options: NotificationOptions) {
+  return new Notification(title, { ...options, icon: appIconUrl, silent: true });
 }
 
 const TAG_HASH_OFFSET_BASIS = 0xcbf29ce484222325n;

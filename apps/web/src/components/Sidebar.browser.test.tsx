@@ -1519,7 +1519,7 @@ describe("sidebar thread hover card", () => {
   });
 });
 
-it("keeps the office lead above the scroll viewport and opens one team with its chat", async () => {
+it("keeps the office lead fixed and each team open until explicitly folded", async () => {
   using stack = new DisposableStack();
   await page.viewport(390, 744);
   applyThemePalette(POKEDEX_THEME.id, "light");
@@ -1588,6 +1588,8 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
   ];
   const keys = threads.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
   const stored = "t3code:sidebar:collapsed-nests";
+  const openTeams = "t3code:sidebar:open-departments";
+  stack.defer(() => localStorage.removeItem(openTeams));
   localStorage.setItem(stored, JSON.stringify([keys[0]]));
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -1669,42 +1671,57 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
   ]);
   localStorage.setItem(panelKey, "false");
   stack.defer(() => localStorage.removeItem(panelKey));
-  const onlyTeam = (director: number | null, team: number[]) => {
-    for (const n of [2, 3, 5, 7, ...members, 19, 20]) {
-      if (!team.includes(n)) expect(row(n), String(n)).toBeNull();
-      else {
-        expect(
-          row(n)?.closest("[data-office-director]")?.getAttribute("data-office-director"),
-        ).toBe(keys[director!]);
-        expect(
-          screen.container.querySelectorAll(`[data-sidebar-row="${keys[n]}"]:not([inert] *)`),
-        ).toHaveLength(1);
+  const teams = new Map([
+    [1, [2, 3, 7]],
+    [4, [5]],
+    [6, [20]],
+    [8, members],
+    [18, [19]],
+  ]);
+  const expectOpen = (...directors: number[]) => {
+    for (const [director, team] of teams) {
+      expect(row(director).getAttribute("aria-expanded")).toBe(
+        String(directors.includes(director)),
+      );
+      for (const n of team) {
+        if (!directors.includes(director)) expect(row(n), String(n)).toBeNull();
+        else {
+          expect(
+            row(n)?.closest("[data-office-director]")?.getAttribute("data-office-director"),
+          ).toBe(keys[director]);
+          expect(
+            screen.container.querySelectorAll(`[data-sidebar-row="${keys[n]}"]:not([inert] *)`),
+          ).toHaveLength(1);
+        }
       }
     }
     for (const n of [0, 1, 4, 6, 8, 18, 21]) expect(row(n)).toBeTruthy();
   };
-  onlyTeam(null, []);
+  expectOpen();
   expect(row(22)).toBeNull();
   expect(screen.container.querySelector("[data-office-unplaced]")?.textContent).toContain("1");
 
   await click(8);
   await vi.waitFor(() => expect(row(17)).toBeTruthy());
   expect(localStorage.getItem(panelKey)).toBe("false");
-  onlyTeam(8, members);
+  expectOpen(8);
   expect(row(9).closest("[data-office-director]")).toBeNull();
   expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
   expect(row(17).getBoundingClientRect().top).toBeLessThan(row(16).getBoundingClientRect().top);
-  await page.viewport(390, 744);
+  await userEvent.click(screen.getByText("Chat area"));
+  expectOpen(8);
   await click(16);
-  onlyTeam(8, members);
   await click(18);
-  onlyTeam(18, [19]);
+  expectOpen(8, 18);
   await click(6);
-  onlyTeam(6, [20]);
+  expectOpen(6, 8, 18);
   await click(8);
-  onlyTeam(8, members);
+  expectOpen(6, 18);
   await click(0);
-  await vi.waitFor(() => expect(row(16)).toBeNull());
+  expectOpen(6, 18);
+  await click(6);
+  await click(18);
+  expectOpen();
   await userEvent.hover(row(1));
   expect(row(2)).toBeNull();
   await click(1);
@@ -1766,22 +1783,22 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
   view.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   expect(row(7)).toBeTruthy();
   await click(4);
-  await click(1);
+  expectOpen(1, 4);
   await click(2);
   await click(3);
-  expect(row(2)).toBeTruthy();
   await userEvent.click(screen.getByText("Chat area"));
-  await vi.waitFor(() => expect(row(3)).toBeNull());
+  expectOpen(1, 4);
   await click(1);
-  await click(4);
-  expect(row(2)).toBeNull();
+  expectOpen(4);
   expect(row(5).textContent?.split("North")).toHaveLength(2);
   await click(0);
-  expect(row(5)).toBeNull();
+  expectOpen(4);
   await click(6);
-  onlyTeam(6, [20]);
+  expect(JSON.parse(localStorage.getItem(openTeams)!)).toEqual([keys[4], keys[6]]);
   await click(21);
   expect(row(21).hasAttribute("aria-expanded")).toBe(false);
+  await click(4);
+  expectOpen(6);
   row(1).focus();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(row(2)).toBeTruthy());
@@ -1797,7 +1814,9 @@ it("keeps the office lead above the scroll viewport and opens one team with its 
   await userEvent.keyboard("{Home}");
   expect(document.activeElement).toBe(row(0));
   await userEvent.keyboard("{Space}");
-  await vi.waitFor(() => expect(row(2)).toBeNull());
+  expectOpen(1, 6);
+  await click(1);
+  expectOpen(6);
   const closed = () =>
     expect(row(1).getBoundingClientRect().bottom).toBeLessThanOrEqual(
       row(4).getBoundingClientRect().top + 0.5,
@@ -1854,6 +1873,7 @@ it.each([
     const css = document.createElement("style");
     css.textContent = appCss;
     document.head.append(css);
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:open-departments"));
     const fixture = officeFamilyFixture(narrow);
     const { environment, owner, peer, director, lead, other, all, helpers, family } = fixture;
     const byId = (id: string) => all.find((t) => t.id === id) ?? null;
@@ -1899,7 +1919,11 @@ it.each([
         return (
           <SidebarProvider>
             <div hidden={inside && narrow} className="h-dvh w-80 shrink-0 overflow-hidden">
-              <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+              {/* Remount on return from the family panel to verify saved folds. */}
+              <Sidebar
+                key={path === "/local/step-0" ? "return" : "initial"}
+                routeReveal={{ observedKey: null, pendingKey: null }}
+              />
             </div>
             {inside && (
               <div className="h-dvh w-full max-w-md min-w-0">
@@ -1948,9 +1972,7 @@ it.each([
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(row(other)).toBeTruthy());
     await userEvent.click(row(other)!);
-    await vi.waitFor(() => expect(row(owner)).toBeNull());
-    await userEvent.click(row(director)!);
-    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    expect(row(owner)).toBeTruthy();
     await userEvent.click(row(owner)!);
     await vi.waitFor(() =>
       expect(screen.container.querySelectorAll("[data-subagent-panel-row]")).toHaveLength(
@@ -1967,6 +1989,8 @@ it.each([
     open.focus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/step-0"));
+    await vi.waitFor(() => expect(row(owner)).toBeTruthy());
+    expect(row(director)?.getAttribute("aria-expanded")).toBe("true");
     onlySeats();
   },
 );
