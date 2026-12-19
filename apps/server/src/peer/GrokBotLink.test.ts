@@ -49,6 +49,7 @@ const setup = Effect.gen(function* () {
   const requests = yield* Queue.unbounded<Sent>();
   const answers = yield* Queue.unbounded<Sent>();
   const polled = yield* Queue.unbounded<void>();
+  const rejectNextAnswer = yield* Ref.make(false);
   const farewells = yield* Ref.make(0);
   const portal = HttpClient.make((request) =>
     Effect.gen(function* () {
@@ -69,11 +70,20 @@ const setup = Effect.gen(function* () {
       }
       if (request.headers.authorization !== `Bearer ${CREDENTIAL}`) return reply({}, 401);
       switch (body.op) {
+        case "iniciar_envio":
+          yield* Queue.offer(answers, body);
+          return reply({ id: "c6f4a8ba-850b-4305-ba5c-d0f1653661b7", ready: false });
+        case "bloque_envio":
+        case "cerrar_envio":
+          yield* Queue.offer(answers, body);
+          return reply({ ok: true });
         case "recoger":
           yield* Queue.offer(polled, undefined);
-          return reply({ peticiones: [yield* Queue.take(requests)] });
+          const request = yield* Queue.take(requests);
+          return request.interrupted ? reply({}, 503) : reply({ peticiones: [request] });
         case "responder":
           yield* Queue.offer(answers, body);
+          if (yield* Ref.getAndSet(rejectNextAnswer, false)) return reply({}, 503);
           return reply({ ok: true });
         default:
           yield* Ref.update(farewells, (count) => count + 1);
@@ -105,6 +115,7 @@ const setup = Effect.gen(function* () {
     requests,
     answers,
     polled,
+    rejectNextAnswer,
     farewells,
     secrets,
     link,
@@ -199,6 +210,59 @@ it.effect("a declined approval leaves nothing connected", () =>
         ended: "declined",
       });
       expect(yield* test.sessions).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("uses only the approved office for a delivery and stops on disconnect", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      expect(yield* Effect.isFailure(test.link.deliveryChannel)).toBe(true);
+      yield* test.approve;
+      const channel = yield* test.link.deliveryChannel;
+      const body = { op: "iniciar_envio" as const };
+      expect(yield* channel(body)).toMatchObject({ ready: false });
+      expect(yield* Queue.take(test.answers)).toEqual(body);
+      yield* test.link.disconnect();
+      expect(yield* Effect.isFailure(channel(body))).toBe(true);
+      expect(yield* Effect.isFailure(test.link.deliveryChannel)).toBe(true);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("retries the same answer and keeps staging only until the approval ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      yield* test.approve;
+      const [session] = yield* test.sessions;
+      const owner = test.link.uploadOwner(session!.sessionId);
+      expect(owner).toBeDefined();
+      expect(test.link.uploadOwner("other")).toBeUndefined();
+      yield* Ref.set(test.rejectNextAnswer, true);
+      yield* Queue.offer(test.requests, {
+        id: "1",
+        metodo: "tools/call",
+        params: { name: "greet", arguments: {} },
+      });
+      const reply = yield* Queue.take(test.answers);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(test.answers)).toEqual(reply);
+      yield* Queue.offer(test.requests, { interrupted: true });
+      yield* test.reaches((s) => s.status === "connected" && !s.reachable);
+      yield* TestClock.adjust("3 seconds");
+      yield* Queue.take(test.polled);
+      yield* Queue.take(test.polled);
+      const [renewed] = yield* test.sessions;
+      expect(renewed!.sessionId).not.toEqual(session!.sessionId);
+      expect(test.link.uploadOwner(renewed!.sessionId)).toEqual(owner);
+      expect(test.link.uploadOwner(session!.sessionId)).toBeUndefined();
+      yield* test.link.disconnect();
+      expect(test.link.uploadOwner(renewed!.sessionId)).toBeUndefined();
+      yield* test.approve;
+      const [other] = yield* test.sessions;
+      expect(test.link.uploadOwner(other!.sessionId)).not.toEqual(owner);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

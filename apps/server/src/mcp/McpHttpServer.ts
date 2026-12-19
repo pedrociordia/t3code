@@ -90,6 +90,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
+import { GrokBotToolkit } from "./toolkits/grokBot/tools.ts";
+import * as GrokBotHandlers from "./toolkits/grokBot/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1632,6 +1634,11 @@ const layerFeedbackToolkit = servedToolkitRegistration(
   ),
 );
 
+export const layerGrokBotToolkit = servedToolkitRegistration(
+  GrokBotToolkit,
+  GrokBotHandlers.layer,
+).pipe(Layer.provide(PendingUploadOwners.layer));
+
 export const layerAttachmentToolkit = servedToolkitRegistration(
   AttachmentToolkit,
   AttachmentHandlers.layer,
@@ -1695,6 +1702,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
+  layerGrokBotToolkit,
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,

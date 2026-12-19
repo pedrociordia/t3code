@@ -103,12 +103,12 @@ function officeInstructions(
   seat: ResolvedOfficeSeat,
   office: OfficeSettings,
   superiorThreadId: string | null,
-  seatSkills: ReadonlyArray<string> | undefined,
+  assignment: OrchestrationV2AppThread["office"],
 ): string {
   const self = seatName(title, seat);
   const name = seat.department === null ? "assigned" : plainLine(seat.department.name);
   const shared = seat.role === "lead" ? office.leadSkills : (seat.department?.skills ?? []);
-  const own = seatSkills ?? shared;
+  const own = assignment?.skills ?? shared;
   const skills = skillList(own);
   // A shared skill the user took off this seat must not come back as a suggestion.
   const toolbox = skillList(
@@ -143,6 +143,7 @@ function officeInstructions(
             : `Skills of this department, if you have them: ${toolbox}. Load the one a task calls for before doing that part by hand.`,
         ]),
     ...rules.slice(1),
+    ...(assignment ? ["Grok files via `t3_grokbot_send`. Reply with ID."] : []),
   ].join("\n");
   const tail = "\n</office>";
   const notes = plainText(seat.department?.instructions ?? "");
@@ -172,7 +173,7 @@ export function officeRuntimePolicy(
       seat,
       office,
       thread.nestedUnderThreadId ?? null,
-      thread.office?.skills,
+      thread.office,
     ),
   };
 }

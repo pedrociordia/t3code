@@ -482,6 +482,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Discard", "Discarding", "Discarded", "a pending attachment"],
     "attachment-discard",
   ),
+  t3_attachment_upload_chunk: tool(
+    ["Upload", "Uploading", "Uploaded", "an attachment block"],
+    "attachment-prepare",
+  ),
+  t3_grokbot_send: tool(["Send", "Sending", "Sent", "files to Grok Bot"], "attachment-send"),
   t3_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
