@@ -1,11 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { PROVIDER_DISPLAY_NAMES, type ServerProviderUsageWindow } from "@t3tools/contracts";
-import {
-  collectLimitAccounts,
-  type LimitAccount,
-  remainingPercent,
-  usageLimitDisplayPercent,
-} from "@t3tools/shared/usageLimits";
+import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn, usageWindowLabel } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 
@@ -15,20 +9,8 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { environmentPresentations } from "../../state/presentation";
 import { useSidebarMobile } from "../ui/sidebar";
 import { limitTone, UsageRow } from "../usage/UsageRow";
+import { sidebarAccountUsageRows } from "./SidebarAccountUsage.logic";
 
-function isGeneral(account: LimitAccount, window: ServerProviderUsageWindow): boolean {
-  if (window.modelIds !== undefined || window.providerIds !== undefined) return false;
-  // Claude also meters some models by the week; only seven_day is the account's own allowance.
-  return account.driver !== "claudeAgent" || window.kind !== "weekly" || window.id === "seven_day";
-}
-
-/** A window past its reset has refilled, even before the next reading says so. */
-function remainingNow(window: ServerProviderUsageWindow, now: number): number {
-  const resetsAt = Date.parse(window.resetsAt ?? "");
-  return resetsAt <= now ? 100 : remainingPercent(window);
-}
-
-/** The week's usage of every signed-in account, always in view above the sidebar's footer buttons. */
 export function SidebarAccountUsage() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
@@ -42,49 +24,58 @@ export function SidebarAccountUsage() {
   const now = Date.parse(`${nowMinute}:00Z`);
   const percentText = (left: number) =>
     showUsed ? gt`${{ used: usageLimitDisplayPercent(left, true) }}% used` : gt`${{ left }}% left`;
-  const rows = collectLimitAccounts(presentations).flatMap((account) => {
-    const windows = account.limits.windows.filter((window) => isGeneral(account, window));
-    const weekly = windows.find((window) => window.kind === "weekly");
-    return weekly ? [{ account, windows, left: remainingNow(weekly, now) }] : [];
-  });
+  const connected = new Map(
+    [...presentations].filter(([, presentation]) => presentation.connection.phase === "connected"),
+  );
+  const rows = sidebarAccountUsageRows(connected, now);
   if (rows.length === 0) return null;
+  const weekly =
+    rows.some(({ primary }) => primary !== undefined) &&
+    rows.every(({ primary }) => primary === undefined || primary.kind === "weekly");
 
   return (
     <section
-      aria-label={gt`Weekly usage by account`}
-      className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-2.5 text-xs"
+      aria-label={weekly ? gt`Weekly usage by account` : gt`Usage limits`}
+      className="grid max-h-[35dvh] grid-cols-[fit-content(50%)_minmax(2rem,1fr)_auto] gap-x-2.5 overflow-y-auto overscroll-contain text-xs"
     >
-      {rows.map(({ account, windows, left }) => {
-        const label =
-          account.displayName ??
-          account.email ??
-          PROVIDER_DISPLAY_NAMES[account.driver] ??
-          account.driver;
+      {rows.map(({ key, label, windows, primary, left }) => {
+        const fill = left === null ? null : usageLimitDisplayPercent(left, showUsed);
         const details = windows.map((window) => {
           const reset = formatResetsIn(window, now, m);
-          const reading = `${usageWindowLabel(window, m)}: ${percentText(remainingNow(window, now))}`;
-          return reset ? `${reading} · ${reset}` : reading;
+          const percent = percentText(remainingPercent(window));
+          const value = reset ? `${percent} · ${reset}` : percent;
+          return {
+            window,
+            value,
+            text: gt`${{ label: usageWindowLabel(window, m) }}: ${{ value }}`,
+          };
         });
+        const unavailable = gt`Not reported`;
+        const current = details.find(({ window }) => window === primary);
         return (
           <UsageRow
-            key={account.key}
-            label={label}
-            fill={usageLimitDisplayPercent(left, showUsed)}
-            tone={limitTone(left, false)}
-            value={`${usageLimitDisplayPercent(left, showUsed)}%`}
-            ariaValue={percentText(left)}
-            description={details}
+            key={key}
+            label={primary && !weekly ? `${label} · ${usageWindowLabel(primary, m)}` : label}
+            fill={fill}
+            tone={left === null ? null : limitTone(left, false)}
+            value={fill === null ? unavailable : `${fill}%`}
+            ariaValue={current?.value ?? unavailable}
+            description={details.filter((detail) => detail !== current).map(({ text }) => text)}
             tooltip={
               <>
-                <span className="text-foreground">{label}</span>
-                {details.map((detail) => (
-                  <span key={detail} className="text-muted-foreground">
-                    {detail}
+                <span className="wrap-anywhere text-foreground">{label}</span>
+                {details.length === 0 ? (
+                  <span className="text-muted-foreground">{gt`No limits reported.`}</span>
+                ) : null}
+                {details.map(({ window, text }) => (
+                  <span key={window.id} className="text-muted-foreground">
+                    {text}
                   </span>
                 ))}
               </>
             }
             tooltipSide="right"
+            wrap
             accent
             opensUsage
             onOpenUsage={() => {

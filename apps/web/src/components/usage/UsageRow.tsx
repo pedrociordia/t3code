@@ -29,6 +29,7 @@ export function UsageRow({
   description = [],
   tooltip,
   tooltipSide = "left",
+  wrap = false,
   accent = false,
   muted = false,
   opensUsage = false,
@@ -46,6 +47,7 @@ export function UsageRow({
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
   readonly tooltipSide?: "left" | "right";
+  readonly wrap?: boolean;
   /** Colors a bar that has no tone yet, for rows that stand alone. */
   readonly accent?: boolean;
   readonly muted?: boolean;
@@ -57,7 +59,8 @@ export function UsageRow({
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
     className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      "col-span-3 grid grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      wrap ? "min-h-6 py-1 any-pointer-coarse:min-h-11" : "h-6",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
@@ -81,7 +84,12 @@ export function UsageRow({
           )
         }
       >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
+        <span
+          className={cn(
+            "text-muted-foreground group-hover:text-foreground",
+            wrap ? "wrap-anywhere" : "max-w-28 truncate",
+          )}
+        >
           {label}
         </span>
         {fill !== null ? (
@@ -116,7 +124,8 @@ export function UsageRow({
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium whitespace-nowrap tabular-nums",
+            "text-end font-medium tabular-nums",
+            wrap && fill === null ? "wrap-anywhere" : "whitespace-nowrap",
             fill === null && "col-span-2",
             tone === "error"
               ? "text-error-foreground"
