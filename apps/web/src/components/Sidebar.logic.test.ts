@@ -44,13 +44,202 @@ import {
   adjacentGroupMembers,
   placePinnedGroups,
 } from "@t3tools/client-runtime/state/thread-groups";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  type ServerProvider,
+  ThreadId,
+  UsageLimitSourceId,
+} from "@t3tools/contracts";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
+import { sidebarAccountUsageRows } from "./sidebar/SidebarAccountUsage.logic";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
+
+describe("sidebarAccountUsageRows", () => {
+  const checkedAt = "2026-12-19T10:00:00Z";
+  const now = Date.parse("2026-12-19T11:00:00Z");
+  const weekly = { id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 20 } as const;
+  const session = { id: "primary", kind: "session", label: "Session", usedPercent: 65 } as const;
+  const driver = ProviderDriverKind.make("codex");
+  const provider = (id: string, overrides: Partial<ServerProvider> = {}): ServerProvider => ({
+    instanceId: ProviderInstanceId.make(id),
+    displayName: id,
+    driver,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", email: `${id}@example.com` },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: { checkedAt, windows: [session, weekly] },
+    ...overrides,
+  });
+  const local = (providers: ServerProvider[]) =>
+    sidebarAccountUsageRows(
+      new Map([
+        [
+          localEnvironmentId,
+          { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+        ],
+      ]),
+      now,
+    );
+
+  it("keeps all six signed-in instances with their own readings, even for one shared login", () => {
+    const first = provider("codex");
+    const rows = local([
+      first,
+      provider("codex_2", {
+        displayName: "Codex Studio",
+        auth: first.auth,
+        usageLimits: { checkedAt, windows: [{ ...weekly, usedPercent: 75 }] },
+      }),
+      provider("third"),
+      provider("fourth"),
+      provider("sessionOnly", { usageLimits: { checkedAt, windows: [session] } }),
+      provider("noReading", { usageLimits: undefined }),
+    ]);
+    expect(rows.map(({ label, primary, left }) => [label, primary?.kind, left])).toEqual([
+      ["codex", "weekly", 80],
+      ["Codex Studio", "weekly", 25],
+      ["third", "weekly", 80],
+      ["fourth", "weekly", 80],
+      ["sessionOnly", "session", 35],
+      ["noReading", undefined, null],
+    ]);
+  });
+
+  it("keeps configured accounts during discovery, outages and reconnects without stale values", () => {
+    const providers = [
+      provider("active"),
+      provider("error", { status: "error" }),
+      provider("out", { auth: { status: "unauthenticated" } }),
+      provider("disabled", { enabled: false }),
+      provider("builtin", { installed: false }),
+    ];
+    const providerInstances = Object.fromEntries(
+      ["active", "error", "out", "disabled", "waiting"].map((id) => [
+        id,
+        { driver, displayName: id },
+      ]),
+    );
+    for (const phase of ["connected", "offline"]) {
+      const rows = sidebarAccountUsageRows(
+        new Map([
+          [
+            localEnvironmentId,
+            {
+              entry: { target: { label: "Local" } },
+              connection: { phase },
+              serverConfig: { providers, settings: { providerInstances } },
+            },
+          ],
+        ]),
+        now,
+      );
+      expect(rows.map((row) => row.label)).toEqual([
+        "active",
+        "error",
+        "out",
+        "disabled",
+        "waiting",
+      ]);
+      expect(rows.map((row) => row.left)).toEqual([
+        phase === "connected" ? 80 : null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+    }
+  });
+
+  it("never substitutes a reset, scoped limit or failed read for the account's quota", () => {
+    const expired = { ...weekly, usedPercent: 100, resetsAt: "2026-12-19T11:00:00Z" };
+    const monthly = { ...weekly, id: "individual", kind: "monthly", label: "Monthly" } as const;
+    const rows = local([
+      provider("expired", { usageLimits: { checkedAt, windows: [expired] } }),
+      provider("monthly", { usageLimits: { checkedAt, windows: [expired, monthly] } }),
+      provider("model", {
+        usageLimits: { checkedAt, windows: [{ ...weekly, modelIds: ["a"] }] },
+      }),
+      provider("subprovider", {
+        usageLimits: { checkedAt, windows: [{ ...weekly, providerIds: ["b"] }] },
+      }),
+      provider("claude", {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        usageLimits: { checkedAt, windows: [{ ...weekly, id: "seven_day_opus" }] },
+      }),
+      provider("failed", {
+        usageLimits: { checkedAt, unavailable: { reason: "probeFailed" }, windows: [weekly] },
+      }),
+      provider("private", {
+        usageLimits: { checkedAt, needsUsageAccess: true, windows: [weekly] },
+      }),
+    ]);
+    expect(rows).toHaveLength(7);
+    expect(rows.flatMap(({ windows }) => windows)).toEqual([monthly]);
+    expect(rows.filter(({ left }) => left !== null)).toMatchObject([
+      { label: "monthly", left: 80 },
+    ]);
+  });
+
+  it("keeps instances separate across machines and includes hub accounts only once", () => {
+    const signedIn = provider("active");
+    const offline = [
+      provider("disabled", { enabled: false }),
+      provider("missing", { installed: false }),
+      provider("error", { status: "error" }),
+      provider("unavailable", { availability: "unavailable" }),
+      provider("signedOut", { auth: { status: "unauthenticated" } }),
+      provider("unknown", { auth: { status: "unknown" } }),
+    ];
+    const hub = {
+      id: UsageLimitSourceId.make("proxy"),
+      kind: "cliproxy" as const,
+      label: "Hub",
+      checkedAt,
+      accounts: ["active", "extra"].map((id) => ({
+        id,
+        driver,
+        email: `${id}@example.com`,
+        usageLimits: { checkedAt, windows: [weekly] },
+      })),
+    };
+    const rows = sidebarAccountUsageRows(
+      new Map([
+        [
+          localEnvironmentId,
+          {
+            entry: { target: { label: "Local" } },
+            serverConfig: { providers: [signedIn, ...offline], usageLimitSources: [hub] },
+          },
+        ],
+        [
+          EnvironmentId.make("remote"),
+          { entry: { target: { label: "Remote" } }, serverConfig: { providers: [signedIn] } },
+        ],
+      ]),
+      now,
+    );
+    expect(new Set(rows.map(({ key }) => key)).size).toBe(3);
+    expect(rows.map(({ label }) => label)).toEqual([
+      expect.stringContaining("Local"),
+      expect.stringContaining("Remote"),
+      "extra@example.com",
+    ]);
+  });
+});
 
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;
