@@ -179,7 +179,9 @@ export const layerExecutor: Layer.Layer<
               Effect.tapError(() =>
                 willRetry
                   ? Effect.void
-                  : threads.recoverDelegatedTask(effect.threadId, { sourceRunId }),
+                  : threads
+                      .recoverDelegatedTask(effect.threadId, { sourceRunId })
+                      .pipe(Effect.andThen(threads.resumeQueuedRun(effect.threadId))),
               ),
               Effect.mapError(
                 (cause) =>

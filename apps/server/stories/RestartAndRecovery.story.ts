@@ -84,25 +84,58 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
     },
   );
 
+  it.effect("continues a cut run ahead of queued follow-ups, then delivers them in order", () => {
+    const t1 = Thread.ref("restart-queued");
+    return autoContinueStory(
+      Story.runningTurn(t1, "first task"),
+      Story.when(Thread.queue(t1, "queued follow-up")),
+      Story.runs(t1, ["running", "queued"]),
+
+      // Restart cancels run 1 and runs continuation FIRST; the follow-up waits its turn.
+      Story.reconcile("startup"),
+      Story.turnStarts(t1),
+      Story.projection(t1, (p) => {
+        const queued = p.runs.find((r) => r.status === "queued");
+        assert.isDefined(queued);
+        assert.isNotTrue(queued.queueHeld);
+      }),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "queued follow-up"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["cancelled", "completed", "completed"]),
+    );
+  });
+
+  it.effect("keeps a queue the user stopped held across a restart", () => {
+    const t1 = Thread.ref("restart-queue-stopped");
+    return autoContinueStory(
+      Story.runningTurn(t1, "stop me"),
+      Story.when(Thread.queue(t1, "waiting message")),
+      Story.when(Thread.stop(t1)),
+      Story.call(Provider.interruptTurn, { threadId: t1 }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      // Stop holds the queue on purpose; a restart must not undo that.
+      Story.projection(t1, (p) => {
+        assert.isTrue(p.runs.find((r) => r.status === "queued")?.queueHeld);
+      }),
+    );
+  });
+
   it.effect(
-    "continues a cut run ahead of queued follow-ups, leaving queued follow-ups held",
+    "sends a user message again when the restart cut it before the provider took it",
     () => {
-      const t1 = Thread.ref("restart-queued");
+      const t1 = Thread.ref("restart-unaccepted-user");
       return autoContinueStory(
-        Story.runningTurn(t1, "first task"),
-        Story.when(Thread.queue(t1, "queued follow-up")),
-        Story.runs(t1, ["running", "queued"]),
-
-        // Restart cancels run 1 and runs continuation FIRST while keeping the queued follow-up held.
-        Story.reconcile("startup"),
-        Story.turnStarts(t1),
+        Story.when(Thread.create(t1)),
+        Story.when(Thread.send(t1, "never accepted")),
+        Story.call(Provider.startTurn, { threadId: t1, text: /never accepted/ }),
+        Story.when(Thread.queue(t1, "behind it")),
+        Story.reconcile("startup", { abortInFlightCalls: true }),
+        Story.turnStarts(t1, "never accepted"),
         Story.emit(Provider.turnCompleted(t1)),
-
-        Story.projection(t1, (p) => {
-          const queued = p.runs.find((r) => r.status === "queued");
-          assert.isDefined(queued);
-          assert.isTrue(queued.queueHeld);
-        }),
+        Story.turnStarts(t1, "behind it"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "completed"]),
       );
     },
   );
