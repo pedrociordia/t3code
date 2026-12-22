@@ -101,6 +101,7 @@ const layerWatchSource = (
     threadComments: () => Effect.succeed({ comments: [], nextCursor: null, hasMore: false }),
     watchFingerprint: () => Effect.succeed(null),
     invalidate: () => Effect.void,
+    withSharedProjectReads: (effect) => effect,
     changes: () => Stream.never,
     ...overrides,
   });
@@ -822,6 +823,8 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         ];
         let headSha = "aaaaaaaaaa";
         let fingerprints = 0;
+        let sharing = 0;
+        let unsharedReads = 0;
         const events = yield* Queue.unbounded<void>();
         const following = yield* Deferred.make<void>();
         const detailReads = yield* Queue.unbounded<void>();
@@ -829,8 +832,15 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           NodeServices.layer,
           NodeCrypto.layer,
           layerWatchSource({
+            // A pass resolves the workspace's projects once, not once per watched pull request.
+            withSharedProjectReads: (effect) =>
+              Effect.suspend(() => {
+                sharing += 1;
+                return effect.pipe(Effect.ensuring(Effect.sync(() => void (sharing -= 1))));
+              }),
             detail: () =>
-              Queue.offer(detailReads, undefined).pipe(
+              Effect.sync(() => void (unsharedReads += sharing > 0 ? 0 : 1)).pipe(
+                Effect.andThen(Queue.offer(detailReads, undefined)),
                 Effect.as({
                   ...watchedPullRequestDetail({
                     projectId,
@@ -904,6 +914,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch?.headSha,
           "bbbbbbbbbb",
         );
+        assert.equal(unsharedReads, 0);
 
         yield* orchestrator.dispatch({
           type: "thread.pull-request.watch",

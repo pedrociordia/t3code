@@ -1376,6 +1376,38 @@ it.effect("routes a hosted reference to another repository through a project on 
   }),
 );
 
+it.effect("shares project reads across the reads of a watch pass", () =>
+  Effect.gen(function* () {
+    let projectReads = 0;
+    const service = yield* makeService({
+      onProjectRead: () => {
+        projectReads += 1;
+      },
+      projects: [
+        project({ id: "frontend", title: "web", workspaceRoot: "/web", repository: "acme/web" }),
+      ],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          getChangeRequest: () => Effect.succeed(hostedChangeRequest("Body")),
+        }),
+      ],
+    });
+    const read = (number: number) => {
+      const reference = { projectId: "frontend" as ProjectId, repository: "acme/web", number };
+      return service
+        .watchFingerprint(reference)
+        .pipe(
+          Effect.andThen(service.invalidate({ reference })),
+          Effect.andThen(service.detail({ ...reference, allowStale: false })),
+        );
+    };
+    yield* service.withSharedProjectReads(Effect.all([read(7), read(8), read(9)]));
+    const shared = projectReads;
+    yield* service.withSharedProjectReads(Effect.forEach([1, 2, 3, 4, 5, 6], read));
+    assert.strictEqual(projectReads - shared, shared);
+  }),
+);
+
 it.effect("routes Azure reads and writes through the requested organization's checkout", () =>
   Effect.gen(function* () {
     const seen: string[] = [];
