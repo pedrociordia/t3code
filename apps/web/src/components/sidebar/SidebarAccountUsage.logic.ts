@@ -33,7 +33,13 @@ function reading(
             (window.resetsAt === undefined || Date.parse(window.resetsAt) > now),
         );
   const primary = windows.find((window) => window.kind === "weekly") ?? windows[0];
-  return { windows, primary, left: primary ? remainingPercent(primary) : null };
+  return {
+    driver,
+    provider: PROVIDER_DISPLAY_NAMES[driver] ?? driver,
+    windows,
+    primary,
+    left: primary ? remainingPercent(primary) : null,
+  };
 }
 
 function accountMonograms(labels: readonly string[]) {

@@ -16,7 +16,7 @@ it.each([
   [390, "dark"],
   [1280, "light"],
   [1280, "dark"],
-] as const)("shows each account and counts down at %i in %s", async (width, theme) => {
+] as const)("opens each account on its own at %i in %s", async (width, theme) => {
   applyThemePalette(POKEDEX_THEME.id, theme);
   onTestFinished(() => applyThemePalette(POKEDEX_THEME.id, "light"));
   await page.viewport(width, 844);
@@ -37,7 +37,7 @@ it.each([
     models: [],
     skills: [],
     slashCommands: [],
-    driver: ProviderDriverKind.make("codex"),
+    driver: ProviderDriverKind.make(i < 3 ? "codex" : "claudeAgent"),
     enabled: true,
     installed: true,
     status: "ready",
@@ -49,11 +49,11 @@ it.each([
           ? []
           : [
               {
-                id: "secondary",
+                id: i < 3 ? "secondary" : "seven_day",
                 label: "Weekly",
                 kind: "weekly",
                 usedPercent: i * 25,
-                resetsAt: i === 4 ? undefined : "2026-12-21T11:35:00Z",
+                resetsAt: i === 1 ? undefined : "2026-12-21T11:35:00Z",
               },
             ],
     },
@@ -79,61 +79,71 @@ it.each([
     </div>
   );
   await using screen = await render(ui());
-  const toggle = screen.getByRole("button");
-  const button = toggle.element();
-  expect(button.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.getByRole("link").elements()).toHaveLength(0);
-  const rings = [...button.querySelectorAll("svg")];
-  expect(rings).toHaveLength(6);
-  expect(new Set(rings.map((ring) => ring.getBoundingClientRect().top)).size).toBe(1);
-  expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
-  expect(button.textContent).toContain("100%");
-  expect(button.textContent).toContain("CPI");
-  expect(button.textContent).toContain("CPL");
-  expect(button.textContent).not.toContain("35m");
-  await toggle.click();
-  const links = screen.getByRole("link").elements();
-  expect(links).toHaveLength(6);
-  expect(links[0]?.textContent).toContain("↻ 35m");
-  expect(links[0]?.getAttribute("aria-label")).toContain("resets in 35m");
-  expect(links[4]?.textContent).toContain("100%");
-  expect(links[4]?.textContent).not.toContain("↻");
-  expect(links[5]?.textContent).toContain("Not reported");
   const section = screen.container.querySelector("section")!;
+  const buttons = [...section.querySelectorAll("button")];
+  const link = () => section.querySelector("a");
+  const settled = () =>
+    Promise.all(section.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  expect(buttons).toHaveLength(6);
+  expect(link()).toBeNull();
+  expect(new Set(buttons.map((button) => button.getBoundingClientRect().top)).size).toBe(1);
   expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth);
+  expect(section.textContent).toContain("CPI");
+  expect(section.textContent).toContain("CPL");
+  expect(section.textContent).not.toContain("35m");
+  // Every account shows whose it is, and says so once when its name does not.
+  expect(section.querySelectorAll("svg")).toHaveLength(12);
+  expect(buttons[0]?.getAttribute("aria-label")).toBe("Codex Pine: 0% used");
+  expect(buttons[3]?.getAttribute("aria-label")).toBe("Claude · Pine: 75% used");
+
+  const pine = buttons[3]!;
+  const start = section.getBoundingClientRect();
+  const height = start.height;
+  await userEvent.click(pine);
+  await settled();
+  expect(pine.getAttribute("aria-expanded")).toBe("true");
+  expect(pine.getBoundingClientRect().left).toBeCloseTo(start.left, 0);
+  expect(section.getBoundingClientRect().height).toBeCloseTo(height, 0);
+  expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth);
+  expect(buttons.filter((button) => !button.inert)).toEqual([pine]);
+  expect(link()?.textContent).toContain("Claude · Pine");
+  expect(link()?.textContent).toContain("75% used");
+  expect(link()?.textContent).toContain("↻ 35m");
   await userEvent.tab();
-  expect(document.activeElement).toBe(links[0]);
+  expect(document.activeElement).toBe(link());
   minute = "2026-12-21T11:01";
   await screen.rerender(ui());
-  expect(links[0]?.textContent).toContain("↻ 34m");
+  expect(link()?.textContent).toContain("↻ 34m");
   minute = "2026-12-21T11:35";
   await screen.rerender(ui());
-  expect(links[0]?.textContent).toContain("Not reported");
+  expect(link()?.textContent).toContain("No limits reported.");
   await userEvent.keyboard("{Escape}");
-  expect(document.activeElement).toBe(button);
-  expect(button.getAttribute("aria-expanded")).toBe("false");
-  await userEvent.keyboard("{Enter}");
-  await userEvent.tab();
+  expect(document.activeElement).toBe(pine);
+  expect(pine.getAttribute("aria-expanded")).toBe("false");
+  await settled();
+  expect(buttons.some((button) => button.inert)).toBe(false);
+
+  await userEvent.click(buttons[5]!);
+  await settled();
+  expect(link()?.textContent).toContain("Claude · Sun");
+  expect(link()?.textContent).toContain("No limits reported.");
+  await userEvent.click(buttons[5]!);
+  expect(buttons[5]?.getAttribute("aria-expanded")).toBe("false");
+
   using _timers = fakeTimers();
   const pointer = (type: string) =>
-    button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
-  await act(() => {
-    pointer("pointerout");
-  });
-  await act(() => vi.advanceTimersByTime(4_000));
-  expect(button.getAttribute("aria-expanded")).toBe("true");
+    section.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
+  const isOpen = () => pine.getAttribute("aria-expanded") === "true";
   await act(() => {
     (document.activeElement as HTMLElement).blur();
-  });
-  await act(() => vi.advanceTimersByTime(1_000));
-  await act(() => {
     pointer("pointerover");
+    pine.click();
   });
   await act(() => vi.advanceTimersByTime(4_000));
-  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(isOpen()).toBe(true);
   await act(() => {
     pointer("pointerout");
   });
   await act(() => vi.advanceTimersByTime(3_000));
-  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(isOpen()).toBe(false);
 });
