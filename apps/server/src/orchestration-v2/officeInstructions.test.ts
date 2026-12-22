@@ -17,6 +17,7 @@ it("keeps direct requests with the specialist in every department", () => {
       );
       assert.equal(policy?.role, role);
       const text = policy!.instructions;
+      assert.include(text, "t3_grokbot_send");
       assert.isAtMost(new TextEncoder().encode(text).length, 3800);
       if (role === "worker") {
         assert.include(text, "Do the assigned work");

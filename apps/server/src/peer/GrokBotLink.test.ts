@@ -48,7 +48,10 @@ const setup = Effect.gen(function* () {
   const approval = yield* Ref.make<Sent>({ estado: "esperando" });
   const requests = yield* Queue.unbounded<Sent>();
   const answers = yield* Queue.unbounded<Sent>();
-  const polled = yield* Queue.unbounded<void>();
+  const polled = yield* Queue.unbounded<Sent>();
+  const creations = yield* Ref.make(0);
+  const legacy = yield* Ref.make(false);
+  const rejectNextAnswer = yield* Ref.make(false);
   const farewells = yield* Ref.make(0);
   const portal = HttpClient.make((request) =>
     Effect.gen(function* () {
@@ -57,6 +60,7 @@ const setup = Effect.gen(function* () {
         HttpClientResponse.fromWeb(request, Response.json(value, { status }));
       if (request.url.endsWith("/enlace")) {
         if (request.headers["x-action"] === "crear") {
+          yield* Ref.update(creations, (n) => n + 1);
           return reply({
             codigo: "CODE",
             secreto: "b".repeat(64),
@@ -69,11 +73,26 @@ const setup = Effect.gen(function* () {
       }
       if (request.headers.authorization !== `Bearer ${CREDENTIAL}`) return reply({}, 401);
       switch (body.op) {
+        case "iniciar_envio":
+          yield* Queue.offer(answers, body);
+          return reply({ id: "c6f4a8ba-850b-4305-ba5c-d0f1653661b7", ready: false });
+        case "bloque_envio":
+        case "cerrar_envio":
+          yield* Queue.offer(answers, body);
+          return reply({ ok: true });
         case "recoger":
-          yield* Queue.offer(polled, undefined);
-          return reply({ peticiones: [yield* Queue.take(requests)] });
+          yield* Queue.offer(polled, body);
+          if (
+            body.sin_espera === true &&
+            !(yield* Ref.get(legacy)) &&
+            (yield* Queue.size(requests)) === 0
+          )
+            return reply({ peticiones: [] });
+          const next = yield* Queue.take(requests);
+          return next.offline ? reply({}, 503) : reply({ peticiones: next.empty ? [] : [next] });
         case "responder":
           yield* Queue.offer(answers, body);
+          if (yield* Ref.getAndSet(rejectNextAnswer, false)) return reply({}, 503);
           return reply({ ok: true });
         default:
           yield* Ref.update(farewells, (count) => count + 1);
@@ -102,9 +121,12 @@ const setup = Effect.gen(function* () {
     link.changes.pipe(Stream.filter(matches), Stream.runHead, Effect.map(Option.getOrThrow));
   return {
     approval,
+    creations,
+    legacy,
     requests,
     answers,
     polled,
+    rejectNextAnswer,
     farewells,
     secrets,
     link,
@@ -119,7 +141,8 @@ const setup = Effect.gen(function* () {
       expect(yield* reaches(() => true)).toEqual({ status: "waiting", approvalUrl: APPROVAL_URL });
       yield* Ref.set(approval, { estado: "aprobado", credencial: CREDENTIAL });
       yield* TestClock.adjust("2 seconds");
-      yield* Queue.take(polled);
+      const first = yield* Queue.take(polled);
+      if (first.sin_espera === true) yield* Queue.take(polled);
     }),
   };
 });
@@ -199,6 +222,132 @@ it.effect("a declined approval leaves nothing connected", () =>
         ended: "declined",
       });
       expect(yield* test.sessions).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("uses only the approved office for a delivery and stops on disconnect", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      expect(yield* Effect.isFailure(test.link.deliveryChannel)).toBe(true);
+      yield* test.approve;
+      const channel = yield* test.link.deliveryChannel;
+      const body = { op: "iniciar_envio" as const };
+      expect(yield* channel(body)).toMatchObject({ ready: false });
+      expect(yield* Queue.take(test.answers)).toEqual(body);
+      yield* test.link.disconnect();
+      expect(yield* Effect.isFailure(channel(body))).toBe(true);
+      expect(yield* Effect.isFailure(test.link.deliveryChannel)).toBe(true);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("retries the same answer and keeps staging only until the approval ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      yield* test.approve;
+      const [session] = yield* test.sessions;
+      const owner = test.link.uploadOwner(session!.sessionId);
+      expect(owner).toBeDefined();
+      expect(test.link.uploadOwner("other")).toBeUndefined();
+      yield* Ref.set(test.rejectNextAnswer, true);
+      yield* Queue.offer(test.requests, {
+        id: "1",
+        metodo: "tools/call",
+        params: { name: "greet", arguments: {} },
+      });
+      const reply = yield* Queue.take(test.answers);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(test.answers)).toEqual(reply);
+      yield* Queue.offer(test.requests, { offline: true });
+      yield* test.reaches((s) => s.status === "connected" && !s.reachable);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger", sin_espera: true });
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+      const [renewed] = yield* test.sessions;
+      expect(renewed!.sessionId).not.toEqual(session!.sessionId);
+      expect(test.link.uploadOwner(renewed!.sessionId)).toEqual(owner);
+      expect(test.link.uploadOwner(session!.sessionId)).toBeUndefined();
+      yield* test.link.disconnect();
+      expect(test.link.uploadOwner(renewed!.sessionId)).toBeUndefined();
+      yield* test.approve;
+      const [other] = yield* test.sessions;
+      expect(test.link.uploadOwner(other!.sessionId)).not.toEqual(owner);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("probes once on startup and recovery, then waits for work on one session", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      yield* test.secrets.set("grok-bot-link", new TextEncoder().encode(CREDENTIAL));
+      yield* test.link.start();
+      const checkProbe = Effect.gen(function* () {
+        expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger", sin_espera: true });
+        expect(yield* test.reaches((s) => s.status === "connected" && s.reachable)).toMatchObject({
+          reachable: true,
+        });
+        expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+        expect(yield* test.sessions).toHaveLength(1);
+      });
+      yield* checkProbe;
+      yield* Queue.offer(test.requests, { offline: true });
+      yield* test.reaches((s) => s.status === "connected" && !s.reachable);
+      yield* TestClock.adjust("2 seconds");
+      yield* checkProbe;
+      yield* test.link.start();
+      yield* Queue.offer(test.requests, { id: "4", metodo: "tools/list", params: {} });
+      expect((yield* Queue.take(test.answers)).id).toBe("4");
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+      expect(yield* Queue.size(test.polled)).toBe(0);
+      expect(yield* Queue.size(test.answers)).toBe(0);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("double connect shares approval and handles work returned with the probe once", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      yield* Effect.all([test.link.connect(), test.link.connect()], { concurrency: 2 });
+      expect(yield* Ref.get(test.creations)).toBe(1);
+      yield* Queue.offer(test.requests, { id: "5", metodo: "tools/list", params: {} });
+      yield* test.approve;
+      expect((yield* Queue.take(test.answers)).id).toBe("5");
+      expect(yield* Effect.flip(test.link.connect())).toMatchObject({ reason: "busy" });
+      expect(yield* Ref.get(test.creations)).toBe(1);
+      yield* Queue.offer(test.requests, { empty: true });
+      yield* TestClock.adjust("249 millis");
+      expect(yield* Queue.size(test.polled)).toBe(0);
+      yield* TestClock.adjust("1 millis");
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+      expect(yield* Queue.size(test.answers)).toBe(0);
+      expect(yield* test.sessions).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("an older portal can ignore the hint and deliver work on the original long poll", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const test = yield* setup;
+      yield* Ref.set(test.legacy, true);
+      yield* test.secrets.set("grok-bot-link", new TextEncoder().encode(CREDENTIAL));
+      yield* Effect.all([test.link.start(), test.link.start()], { concurrency: 2 });
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger", sin_espera: true });
+      yield* TestClock.adjust("19 seconds");
+      expect(yield* Queue.size(test.polled)).toBe(0);
+      expect(yield* test.reaches(() => true)).toMatchObject({ reachable: false });
+      yield* Queue.offer(test.requests, { id: "6", metodo: "tools/list", params: {} });
+      expect((yield* Queue.take(test.answers)).id).toBe("6");
+      expect(yield* test.reaches(() => true)).toMatchObject({ reachable: true });
+      expect(yield* Queue.take(test.polled)).toEqual({ op: "recoger" });
+      expect(yield* Queue.size(test.answers)).toBe(0);
+      expect(yield* test.sessions).toHaveLength(1);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

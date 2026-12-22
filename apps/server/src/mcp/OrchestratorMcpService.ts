@@ -288,6 +288,33 @@ export class OrchestratorMcpService extends Context.Service<
 
 export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
 
+export const assertOfficeSend = Effect.fn("OrchestratorMcpService.assertOfficeSend")(function* (
+  serverSettings: ServerSettings.ServerSettingsService["Service"],
+  sender: Parameters<typeof officeSendProblem>[0]["sender"],
+  target: Parameters<typeof officeSendProblem>[0]["target"],
+  client: string | undefined,
+) {
+  if (resolveOfficeSeat(sender, []) === null || resolveOfficeSeat(target, []) === null) return;
+  const settings = yield* serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+  );
+  const problem = officeSendProblem({
+    sender,
+    target,
+    departments: settings.office.departments,
+    client,
+  });
+  if (problem === null) return;
+  return yield* failure(
+    "invalid_request",
+    problem.kind === "other_department"
+      ? `Nothing was sent: that worker belongs to ${problem.department.name}. Send the work to that department's director.`
+      : problem.kind === "client_missing"
+        ? `Nothing was sent: this worker works for ${problem.customer}. Resend with client:"${problem.customer}" if the message is about that work. Work for another client goes to that client's worker, or a new one.`
+        : `Nothing was sent: this worker works for ${problem.customer}, not ${client}. Send it to the worker for ${client}, or open one with t3_thread_launch and office.`,
+  );
+});
+
 function failure(code: OrchestratorMcpFailure["code"], message: string): OrchestratorMcpFailure {
   return new OrchestratorMcpFailure({ code, message });
 }
@@ -1559,32 +1586,6 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-
-  const assertOfficeSend = Effect.fn("OrchestratorMcpService.assertOfficeSend")(function* (
-    sender: Parameters<typeof officeSendProblem>[0]["sender"],
-    target: Parameters<typeof officeSendProblem>[0]["target"],
-    client: string | undefined,
-  ) {
-    if (resolveOfficeSeat(sender, []) === null || resolveOfficeSeat(target, []) === null) return;
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-    );
-    const problem = officeSendProblem({
-      sender,
-      target,
-      departments: settings.office.departments,
-      client,
-    });
-    if (problem === null) return;
-    return yield* failure(
-      "invalid_request",
-      problem.kind === "other_department"
-        ? `Nothing was sent: that worker belongs to ${problem.department.name}. Send the work to that department's director.`
-        : problem.kind === "client_missing"
-          ? `Nothing was sent: this worker works for ${problem.customer}. Resend with client:"${problem.customer}" if the message is about that work. Work for another client goes to that client's worker, or a new one.`
-          : `Nothing was sent: this worker works for ${problem.customer}, not ${client}. Send it to the worker for ${client}, or open one with t3_thread_launch and office.`,
-    );
-  });
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
@@ -4196,7 +4197,8 @@ const make = Effect.gen(function* () {
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
-      if (parent !== undefined) yield* assertOfficeSend(parent.thread, target.thread, input.client);
+      if (parent !== undefined)
+        yield* assertOfficeSend(serverSettings, parent.thread, target.thread, input.client);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);

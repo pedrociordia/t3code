@@ -28,6 +28,8 @@ import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { GrokBotLink } from "../../peer/GrokBotLink.ts";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -1172,4 +1174,100 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
       ),
     ),
   );
+});
+
+it.effect("only the live office seat that staged the file can deliver it through the link", () => {
+  const calls: Record<string, unknown>[] = [];
+  const id = "c5df6b51-b6e1-4f20-9c48-3a93b21b81ef";
+  const seats = (["director", "worker"] as const).map((role, i) => ({
+    ...McpToolAccessTestkit.liveThreadShell(ThreadId.make(role), {
+      activeRunId: RunId.make("run:" + i),
+    }),
+    office: { role, departmentId: DEFAULT_SERVER_SETTINGS.office.departments[i]!.id },
+  }));
+  const bot = Layer.succeed(
+    GrokBotLink,
+    GrokBotLink.of({
+      changes: Stream.empty,
+      connect: () => Effect.die("unexpected link request"),
+      disconnect: () => Effect.void,
+      start: () => Effect.void,
+      uploadOwner: () => undefined,
+      deliveryChannel: Effect.succeed((body) =>
+        Effect.sync(() => {
+          calls.push(body);
+          return body.op === "iniciar_envio" ? { id, ready: false } : { ok: true };
+        }),
+      ),
+    }),
+  );
+  const layer = Layer.merge(
+    McpHttpServer.layerAttachmentToolkit,
+    McpHttpServer.layerGrokBotToolkit,
+  ).pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(bot),
+    Layer.provide(AssetSigner.layer),
+    Layer.provideMerge(layerCoreSupport({ seedThreads: seats })),
+  );
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const fs = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    const invoke = (seat: number, name: string, args: Record<string, unknown>) =>
+      server.callTool({ name, arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          thread: { ...scope.thread!, threadId: seats[seat]!.id },
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    for (const [index, seat] of seats.entries()) {
+      const upload = {
+        type: "file" as const,
+        mimeType: "application/octet-stream",
+        name: "file.bin",
+        sizeBytes: 4,
+      };
+      const ready = yield* invoke(index, "t3_attachment_prepare_upload", { upload });
+      const { attachmentId } = ready.structuredContent as { attachmentId: string };
+      const attachment = { ...upload, id: attachmentId };
+      yield* fs.writeFile(
+        resolveAttachmentPath({ attachmentsDir, attachment })!,
+        new Uint8Array([0, 5, 10, 255]),
+      );
+      const request = { clientRequestId: id, message: "test", attachments: [attachment] };
+      expect(declaredFailure(yield* invoke(1 - index, "t3_grokbot_send", request))).toMatchObject({
+        code: "invalid_request",
+      });
+      for (const changes of [{ name: "other.bin" }, { mimeType: "text/plain" }]) {
+        expect(
+          declaredFailure(
+            yield* invoke(index, "t3_grokbot_send", {
+              ...request,
+              attachments: [{ ...attachment, ...changes }],
+            }),
+          ),
+        ).toMatchObject({ code: "invalid_request" });
+      }
+      if (seat.office.role === "director") {
+        const denied = yield* invoke(index, "t3_thread_send_attachments", {
+          ...request,
+          threadId: seats[1]!.id,
+        });
+        expect(declaredFailure(denied)).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("department"),
+        });
+      }
+      const sent = yield* invoke(index, "t3_grokbot_send", request);
+      expect(sent.structuredContent).toEqual({ id });
+      expect(calls.splice(0)).toMatchObject([
+        { op: "iniciar_envio", threadId: seat.id, message: "test" },
+        { op: "bloque_envio", id, file: 0, part: 0, data: "AAUK/w==" },
+        { op: "cerrar_envio", id },
+      ]);
+    }
+  }).pipe(Effect.provide(layer));
 });
