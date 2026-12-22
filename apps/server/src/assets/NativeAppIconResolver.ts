@@ -25,6 +25,12 @@ const ICON_SIZE = 128;
 const COMMAND_TIMEOUT = "5 seconds";
 const RESOLUTION_CACHE_TTL = Duration.hours(1);
 const RESOLUTION_CACHE_MAX_ENTRIES = 256;
+// Finder lives in CoreServices, outside both Applications folders.
+const SYSTEM_APPLICATION_FOLDERS = [
+  "/Applications",
+  "/System/Applications",
+  "/System/Library/CoreServices",
+];
 
 export class NativeAppIconResolver extends Context.Service<
   NativeAppIconResolver,
@@ -95,19 +101,32 @@ const resolveApplicationPath = Effect.fn("NativeAppIconResolver.resolveApplicati
   app: NativeAppIconReference,
 ) {
   const path = yield* Path.Path;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
   if (app._tag === "app-path") {
-    const appPath = expandHomePath(app.path, yield* HostProcess.HomeDirectory);
+    const appPath = expandHomePath(app.path, homeDirectory);
     return path.isAbsolute(appPath) && appPath.endsWith(".app") ? appPath : null;
   }
   const query =
     app._tag === "app-id"
       ? `kMDItemCFBundleIdentifier == '${app.appId}'`
       : `kMDItemContentType == 'com.apple.application-bundle' && kMDItemDisplayName == '${escapeSpotlightString(app.displayName)}'`;
-  const spotlightOutput = yield* commandOutput("/usr/bin/mdfind", [query]);
+  // Without -onlyin, Spotlight searches the whole disk, including Documents and iCloud Drive.
+  const applicationFolders = [
+    ...SYSTEM_APPLICATION_FOLDERS,
+    path.join(homeDirectory, "Applications"),
+  ];
+  const spotlightOutput = yield* commandOutput("/usr/bin/mdfind", [
+    ...applicationFolders.flatMap((folder) => ["-onlyin", folder]),
+    query,
+  ]);
   const candidates = spotlightOutput
     .split(/\r?\n/u)
     .map((value) => value.trim())
-    .filter((value) => value.endsWith(".app"));
+    .filter(
+      (value) =>
+        value.endsWith(".app") &&
+        applicationFolders.some((folder) => value.startsWith(`${folder}/`)),
+    );
   const matchingCandidates =
     app._tag === "app-id"
       ? candidates
