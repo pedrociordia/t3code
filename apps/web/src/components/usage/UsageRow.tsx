@@ -25,6 +25,7 @@ export function UsageRow({
   tone,
   tick = null,
   value,
+  countdown,
   ariaValue = value,
   description = [],
   tooltip,
@@ -42,6 +43,7 @@ export function UsageRow({
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
   readonly value: string;
+  readonly countdown?: string | null;
   readonly ariaValue?: string;
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
   readonly description?: readonly string[];
@@ -125,7 +127,11 @@ export function UsageRow({
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.
             "text-end font-medium tabular-nums",
-            wrap && fill === null ? "wrap-anywhere" : "whitespace-nowrap",
+            countdown
+              ? "max-w-24 wrap-anywhere"
+              : wrap && fill === null
+                ? "wrap-anywhere"
+                : "whitespace-nowrap",
             fill === null && "col-span-2",
             tone === "error"
               ? "text-error-foreground"
@@ -137,6 +143,11 @@ export function UsageRow({
           )}
         >
           {value}
+          {countdown ? (
+            <span className="ms-1.5 inline-block font-normal text-muted-foreground">
+              {countdown}
+            </span>
+          ) : null}
         </span>
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}

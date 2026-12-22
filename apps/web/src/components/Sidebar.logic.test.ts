@@ -119,6 +119,51 @@ describe("sidebarAccountUsageRows", () => {
     ]);
   });
 
+  it("keeps configured accounts during discovery, outages and reconnects without stale values", () => {
+    const providers = [
+      provider("active"),
+      provider("error", { status: "error" }),
+      provider("out", { auth: { status: "unauthenticated" } }),
+      provider("disabled", { enabled: false }),
+      provider("builtin", { installed: false }),
+    ];
+    const providerInstances = Object.fromEntries(
+      ["active", "error", "out", "disabled", "waiting"].map((id) => [
+        id,
+        { driver, displayName: id },
+      ]),
+    );
+    for (const phase of ["connected", "offline"]) {
+      const rows = sidebarAccountUsageRows(
+        new Map([
+          [
+            localEnvironmentId,
+            {
+              entry: { target: { label: "Local" } },
+              connection: { phase },
+              serverConfig: { providers, settings: { providerInstances } },
+            },
+          ],
+        ]),
+        now,
+      );
+      expect(rows.map((row) => row.label)).toEqual([
+        "active",
+        "error",
+        "out",
+        "disabled",
+        "waiting",
+      ]);
+      expect(rows.map((row) => row.left)).toEqual([
+        phase === "connected" ? 80 : null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+    }
+  });
+
   it("never substitutes a reset, scoped limit or failed read for the account's quota", () => {
     const expired = { ...weekly, usedPercent: 100, resetsAt: "2026-12-19T11:00:00Z" };
     const monthly = { ...weekly, id: "individual", kind: "monthly", label: "Monthly" } as const;
