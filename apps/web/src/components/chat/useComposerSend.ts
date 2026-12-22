@@ -1543,6 +1543,7 @@ export function useComposerSend(input: ComposerSendInput) {
       createdAt: messageCreatedAt,
       updatedAt: messageCreatedAt,
       streaming: false,
+      unacknowledged: true,
       ...(shouldQueueBehindActiveRun
         ? { inputIntent: "queued_turn" as const }
         : phase === "running" && dispatchMode === "steer"
@@ -1577,7 +1578,9 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
+    // Until the server answers, only this copy survives a reload or a server that never does.
+    const sendSettled = Promise.withResolvers<void>();
+    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: sendSettled.promise });
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
       promptRef.current = "";
@@ -1762,6 +1765,12 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        sendSettled.resolve();
+        setOptimisticUserMessages((existing) =>
+          existing.map((message) =>
+            message.id === messageIdForSend ? { ...message, unacknowledged: undefined } : message,
+          ),
+        );
         useComposerDraftStore
           .getState()
           .markAccountPickSent(
@@ -1997,6 +2006,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
     }
+    sendSettled.resolve();
     sendInFlightRef.current = false;
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {

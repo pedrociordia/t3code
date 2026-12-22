@@ -90,6 +90,8 @@ export interface ChatMessage {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+  /** Set on a message shown before the server has saved it. */
+  readonly unacknowledged?: true | undefined;
 }
 
 export interface ProposedPlan {
