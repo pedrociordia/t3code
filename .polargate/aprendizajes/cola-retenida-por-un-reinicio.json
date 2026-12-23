@@ -41,6 +41,8 @@
     "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts": "84dce603ed92878035f583dbeb6f9b755a6f38bc6c13a370a2009e617b069d5c",
     "apps/server/src/orchestration-v2/ProjectionStore.ts": "3a02ea7f468223de11e2996ec3809f19a9fc9614bafb98680d97648c926e42dd",
     "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts": "5bf1d785c9e4ce7e807af6dec1fe8facec7cbcdc90f3951ffa7410b0b1a8d65c",
-    "apps/server/stories/RestartAndRecovery.story.ts": "038d8cda4f78707871fb1da3df33e893c8f75e8964759474c67924f2d60aae5a"
+    "apps/server/stories/RestartAndRecovery.story.ts": "038d8cda4f78707871fb1da3df33e893c8f75e8964759474c67924f2d60aae5a",
+    "apps/server/testkit/fixtures/command_output_streaming/codex_transcript.ndjson": "72598a12c6ce44a911cf0d2a30708556150e71cbea8c364e81e33077489284c6",
+    "packages/provider-testing/src/replayTranscript.ts": "c73a4e0b100fb8d431831a58ae138896dd15e1cd762912fbc430ac5c380e4126"
   }
 }
