@@ -1,3 +1,4 @@
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -5,10 +6,12 @@ import {
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
+  type RunId,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
+  type ServerSettings as ServerSettingsData,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -61,6 +64,8 @@ const isProviderRuntimeRecoveryError = Schema.is(ProviderRuntimeRecoveryError);
 
 const MAX_RESENDS = 3;
 
+const restartResendCommandId = (runId: RunId) => CommandId.make(`command:restart-resend:${runId}`);
+
 export interface ProviderRuntimeRecoverySummary {
   readonly terminalizedRuns: number;
   readonly stoppedSessions: number;
@@ -87,6 +92,20 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
+
+/** The projects whose threads continue after a restart. */
+function restartContinuationProjects(settings: ServerSettingsData): {
+  readonly include?: ReadonlyArray<string>;
+  readonly exclude?: ReadonlyArray<string>;
+} {
+  const overriding = (continues: boolean) =>
+    Object.entries(settings.projectSettingsOverrides)
+      .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === continues)
+      .map(([id]) => id);
+  return settings.continueThreadsAfterServerUpdate
+    ? { exclude: overriding(false) }
+    : { include: overriding(true) };
+}
 
 function nonterminalRuns(projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
   return projection.runs.filter((run) => {
@@ -250,6 +269,108 @@ export const make = Effect.gen(function* () {
         ),
       };
     },
+  );
+
+  const resentTooOften = (runId: RunId) =>
+    outbox
+      .listByCommandId(restartResendCommandId(runId))
+      .pipe(
+        Effect.map(
+          (effects) => effects.filter((effect) => effect.attemptCount > 0).length >= MAX_RESENDS,
+        ),
+      );
+
+  /**
+   * Older servers held every queue when they closed, and nothing releases a hold nobody made.
+   * `queueHeld` has no reason, so the thread's history decides: a turn a restart cut while these
+   * messages waited, and no Stop or failure since. Anything else keeps waiting for a person, and
+   * so does a message once steered into a turn, which the agent may have read before the cut.
+   */
+  const releaseRestartHold = Effect.fn("ProviderRuntimeRecoveryService.releaseRestartHold")(
+    function* (threadId: ThreadId) {
+      const held = yield* projections.getHeldQueuedRuns(threadId);
+      const { thread, runs, turnItems } = yield* projections.getThreadRecords(
+        threadId,
+        ["runs", "turnItems"],
+        {
+          runStatuses: ["cancelled", "failed", "interrupted"],
+          includeLatestExecutedRun: true,
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemStatuses: ["completed"],
+        },
+      );
+      const now = yield* DateTime.now;
+      const latest = latestExecutedRun(runs);
+      if (
+        held.length === 0 ||
+        latest === null ||
+        thread.archivedAt !== null ||
+        thread.settledOverride === "settled" ||
+        (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
+      )
+        return;
+      const waitingSince = held.reduce(
+        (earliest, run) => DateTime.min(earliest, run.requestedAt),
+        held[0]!.requestedAt,
+      );
+      const whileWaiting = (at: DateTime.Utc | null) =>
+        at !== null && DateTime.isGreaterThanOrEqualTo(at, waitingSince);
+      const cut = runs.filter(
+        (run) => run.status === "cancelled" && !neverStarted(run) && whileWaiting(run.completedAt),
+      );
+      const needsPerson =
+        latest.status === "failed" ||
+        latest.status === "interrupted" ||
+        runs.some(
+          (run) =>
+            (run.status === "failed" || run.status === "interrupted") &&
+            whileWaiting(run.completedAt),
+        ) ||
+        turnItems.some((item) => item.runId === latest.id || whileWaiting(item.completedAt));
+      if (cut.length === 0 || needsPerson) return;
+      for (const run of [latest, ...cut]) {
+        if (yield* restartStopRequested(projections.getThreadRecords, thread, run)) return;
+      }
+      for (const run of held) {
+        if (yield* resentTooOften(run.id)) return;
+      }
+      const released = yield* Effect.filter(held, (run) =>
+        outbox.firstSteer(threadId, run.userMessageId).pipe(Effect.map(Option.isNone)),
+      );
+      if (released.length === 0) return;
+      const commandId = CommandId.make(
+        `command:restart-hold-release:${threadId}:${DateTime.formatIso(now)}`,
+      );
+      const events = yield* Effect.forEach(released, (run) =>
+        ids.allocate.event({ threadId, commandId }).pipe(
+          Effect.map((id) => ({
+            id,
+            type: "run.updated" as const,
+            threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, queueHeld: false },
+          })),
+        ),
+      );
+      yield* eventSink.writeWithEffects({ commandId, events, effects: [] });
+      yield* Effect.logInfo("Released a queue held by an earlier restart", {
+        threadId,
+        runs: released.length,
+      });
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("Failed to release a queue held by a restart", { threadId, cause }),
+        ),
+        Effect.mapError(
+          (cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", threadId, cause }),
+        ),
+      ),
   );
 
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
@@ -471,19 +592,19 @@ export const make = Effect.gen(function* () {
           ))
         )
           continue;
-        const resendCommandId = CommandId.make(`command:restart-resend:${run.id}`);
-        const earlierResends = yield* outbox.listByCommandId(resendCommandId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderRuntimeRecoveryError({
-                operation: "reconcile",
-                threadId: projection.thread.id,
-                cause,
-              }),
-          ),
-        );
         // A prompt whose start keeps crashing the server would otherwise be sent forever.
-        if (earlierResends.filter((effect) => effect.attemptCount > 0).length >= MAX_RESENDS) {
+        if (
+          yield* resentTooOften(run.id).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderRuntimeRecoveryError({
+                  operation: "reconcile",
+                  threadId: projection.thread.id,
+                  cause,
+                }),
+            ),
+          )
+        ) {
           yield* Effect.logWarning("Not resending a prompt that restarts cut too many times", {
             threadId: projection.thread.id,
             runId: run.id,
@@ -493,7 +614,7 @@ export const make = Effect.gen(function* () {
         resentRuns.push(run);
         resends.push({
           id: `effect:restart-resend:${run.id}:${commandId}`,
-          commandId: resendCommandId,
+          commandId: restartResendCommandId(run.id),
           threadId: projection.thread.id,
           request: { type: "provider-turn.start", runId: run.id },
         });
@@ -1121,6 +1242,7 @@ export const make = Effect.gen(function* () {
         retiredEffects,
         cancelledEffectIds,
         resends,
+        holdsQueue: retryableRuns.length > 0,
       };
     },
   );
@@ -1142,6 +1264,7 @@ export const make = Effect.gen(function* () {
     let retiredEffects = 0;
     const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
     const stoppedThisPass = new Map<string, RecoverySession>();
+    const heldThisPass = new Set<ThreadId>();
     const grouped = trigger === "shutdown" && threadIds.length > 1;
     const groupSize = grouped ? 32 : 1;
     for (let offset = 0; offset < threadIds.length; offset += groupSize) {
@@ -1171,6 +1294,7 @@ export const make = Effect.gen(function* () {
           }
           cancelledEffectIds.push(...result.cancelledEffectIds);
           resends.push(...result.resends);
+          if (result.holdsQueue) heldThisPass.add(threadId);
           terminalizedRuns += result.terminalizedRuns;
           stoppedSessions += result.stoppedSessions;
           closedRequests += result.closedRequests;
@@ -1203,6 +1327,18 @@ export const make = Effect.gen(function* () {
           ),
         );
     }
+    if (trigger === "startup" && continueAfterRestart !== null) {
+      const heldThreadIds = yield* projections
+        .getRecoveryThreadIds("held-queues", restartContinuationProjects(continueAfterRestart))
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
+          ),
+        );
+      for (const threadId of heldThreadIds) {
+        if (!heldThisPass.has(threadId)) yield* releaseRestartHold(threadId);
+      }
+    }
     return {
       terminalizedRuns,
       stoppedSessions,
@@ -1215,19 +1351,9 @@ export const make = Effect.gen(function* () {
   const prepareForShutdown = Effect.gen(function* () {
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;
-    const enabledProjects = Object.entries(enabled.projectSettingsOverrides)
-      .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === true)
-      .map(([id]) => id);
-    if (!enabled.continueThreadsAfterServerUpdate && enabledProjects.length === 0) return;
-    const disabledProjects = Object.entries(enabled.projectSettingsOverrides)
-      .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === false)
-      .map(([id]) => id);
-    const threadIds = yield* projections.getRecoveryThreadIds(
-      "restart-continuations",
-      enabled.continueThreadsAfterServerUpdate
-        ? { exclude: disabledProjects }
-        : { include: enabledProjects },
-    );
+    const projects = restartContinuationProjects(enabled);
+    if (projects.include?.length === 0) return;
+    const threadIds = yield* projections.getRecoveryThreadIds("restart-continuations", projects);
     yield* Effect.forEach(
       threadIds,
       (threadId) =>
