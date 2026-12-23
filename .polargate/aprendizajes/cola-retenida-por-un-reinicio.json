@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "ambito": "proyecto",
+  "base_commit": "04299497188392f5fee0f56043f7d0cc65772794",
+  "reglas_fuente": {
+    "repo": "pedrociordia/portal-polargate",
+    "commit": "809a16cefa27085359311378bbb25da6d5310137"
+  },
+  "titulo": "La cola que retuvo un reinicio anterior sigue sola al arrancar",
+  "tipo": "nueva",
+  "sintoma": "Tras actualizar, los hilos cuya cola retuvo la versión anterior seguían parados, y cada mensaje nuevo de otro agente entraba también retenido, sin ningún aviso.",
+  "causa": "queueHeld no guarda el motivo. Las versiones anteriores retenían todas las colas al cerrar; la recuperación nueva ya no retiene, pero se saltaba las que encontraba retenidas y nada las soltaba.",
+  "prevencion": "Al arrancar se decide por el historial del hilo: se suelta la cola solo si un reinicio cortó un turno mientras esos mensajes esperaban y después no hubo parada ni fallo. Al cambiar cómo se escribe un estado guardado, probar también los datos que dejó escritos la versión anterior.",
+  "reglas": [
+    {
+      "codigo": "DEV-24",
+      "hash": "a71a9bccf5cf13f78316d011c6c44c4d3a4db0a455971d1758a3ffa487b2b4fc",
+      "aplicacion": "La comprobación de tipos del repo entero encontró otro sitio que lista los tipos de recuperación y que la prueba del fichero no veía. La prueba de la cola heredada falló antes del arreglo porque los mensajes seguían retenidos, y pasa con él; el caso del mensaje que el turno cortado pudo leer también se vio fallar primero."
+    },
+    {
+      "codigo": "DEV-28",
+      "hash": "87467e71dc9baa0c5de4dfb01aca015c028b4fa93be9e06371fa5e101168b234",
+      "aplicacion": "Soltar una cola deja una línea de log con el hilo y el número de mensajes, y si falla queda un aviso con la causa sin impedir el arranque."
+    },
+    {
+      "codigo": "DEV-65",
+      "hash": "6c4b623f2246a6d380edc51b260476fcb66c8da105a61f7c09d3e2ae87053d93",
+      "aplicacion": "La pasada de auditoría sobre el propio arreglo encontró que podía repetir un mensaje dirigido a un turno cortado; ahora ese mensaje sigue esperando y hay una prueba del camino que suelta y de los que no."
+    }
+  ],
+  "comprobacion": {
+    "evidencias": [
+      {
+        "ruta": "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts",
+        "resultado": "28 pruebas en verde: trece historiales de cola retenida, con el orden, el mensaje quitado a mano que sigue cancelado y una segunda pasada que no cambia nada."
+      }
+    ]
+  },
+  "cambios": {
+    "apps/server/scripts/migrate-dev-db.ts": "4b78ce8b4bb258b053666bb8a51476fec42b816bf868055a8bd9a05a1bee1040",
+    "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts": "84dce603ed92878035f583dbeb6f9b755a6f38bc6c13a370a2009e617b069d5c",
+    "apps/server/src/orchestration-v2/ProjectionStore.ts": "3a02ea7f468223de11e2996ec3809f19a9fc9614bafb98680d97648c926e42dd",
+    "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts": "5bf1d785c9e4ce7e807af6dec1fe8facec7cbcdc90f3951ffa7410b0b1a8d65c",
+    "apps/server/stories/RestartAndRecovery.story.ts": "038d8cda4f78707871fb1da3df33e893c8f75e8964759474c67924f2d60aae5a",
+    "apps/server/testkit/fixtures/command_output_streaming/codex_transcript.ndjson": "72598a12c6ce44a911cf0d2a30708556150e71cbea8c364e81e33077489284c6",
+    "packages/provider-testing/src/replayTranscript.ts": "c73a4e0b100fb8d431831a58ae138896dd15e1cd762912fbc430ac5c380e4126"
+  }
+}

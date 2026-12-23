@@ -76,7 +76,7 @@ export function materializeReplayTranscriptWorkspace(
   return {
     ...transcript,
     entries: transcript.entries.map((entry) =>
-      entry.type === "expect_outbound"
+      entry.type === "expect_outbound" || entry.type === "emit_inbound"
         ? {
             ...entry,
             frame: materializeWorkspacePlaceholder(entry.frame, workspace),

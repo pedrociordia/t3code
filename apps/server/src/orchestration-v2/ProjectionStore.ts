@@ -233,6 +233,7 @@ export type ProjectionStoreV2Error = typeof ProjectionStoreV2Error.Type;
 
 export type ProjectionRecoveryKind =
   | "queued-runs"
+  | "held-queues"
   | "runtime"
   | "restart-continuations"
   | "subagent-results"
@@ -6829,6 +6830,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     WHERE active.thread_id = queued.thread_id
                       AND active.status IN ('preparing', 'starting', 'running', 'waiting')
                   )
+              `;
+            case "held-queues":
+              return sql`
+                SELECT thread_id FROM (${recoveryRuns})
+                WHERE status = 'queued'
+                  AND CASE WHEN json_valid(payload_json)
+                    THEN json_extract(payload_json, '$.queueHeld') IS 1
+                    ELSE 0 END
               `;
             case "unread-steers":
               return sql`

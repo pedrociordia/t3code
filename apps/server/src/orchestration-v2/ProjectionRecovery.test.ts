@@ -228,6 +228,182 @@ it.effect.each([
     }).pipe(Effect.provide(makeRecoveryLayer({ continueThreadsAfterServerUpdate: resumes }))),
 );
 
+it.effect.each([
+  { name: "a turn the restart cut", released: true },
+  { name: "a cut turn, with a later one this restart resends", released: true, latest: "running" },
+  { name: "a cut turn whose continuation finished", released: true, latest: "completed" },
+  { name: "a Stop on the cut turn", released: false, stop: "during" },
+  { name: "a Stop while idle, on an older turn", released: false, stop: "older" },
+  { name: "a Stop before anything was queued", released: true, stop: "before" },
+  { name: "a turn that failed after the cut", released: false, latest: "failed" },
+  { name: "no cut turn", released: false, cut: false },
+  { name: "a prompt sent again too many times", released: false, resends: 3 },
+  { name: "a cut turn that may have read one of them", released: true, steered: true },
+  { name: "a cut turn in a settled thread", released: false, settled: true },
+  { name: "a cut turn with continuing turned off", released: false, resumes: false },
+  { name: "a cut turn, on shutdown", released: false, trigger: "shutdown" },
+] as ReadonlyArray<{
+  readonly name: string;
+  readonly released: boolean;
+  readonly latest?: OrchestrationV2Run["status"];
+  readonly stop?: "before" | "older" | "during";
+  readonly cut?: boolean;
+  readonly resends?: number;
+  readonly steered?: boolean;
+  readonly settled?: boolean;
+  readonly resumes?: boolean;
+  readonly trigger?: "shutdown";
+}>)("a queue held after $name: released $released", (scenario) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const at = (minutes: number) => DateTime.makeUnsafe(minutes * 60_000);
+    yield* TestClock.setTime(60 * 60_000);
+    const threadId = yield* createThread(
+      "inherited-hold",
+      scenario.settled === true ? { settledOverride: "settled", settledAt: at(0) } : {},
+    );
+    const olderRunId = yield* createRun(threadId, "completed", {
+      requestedAt: at(1),
+      startedAt: at(1),
+      completedAt: at(5),
+    });
+    const cutRunId = yield* createRun(
+      threadId,
+      scenario.cut === false ? "completed" : "cancelled",
+      { ordinal: 2, requestedAt: at(6), startedAt: at(6), completedAt: at(20) },
+    );
+    // 3 was removed by hand before the restart; 4 and 5 waited behind the cut turn.
+    const removedRunId = yield* createRun(threadId, "cancelled", {
+      ordinal: 3,
+      requestedAt: at(8),
+      startedAt: null,
+      completedAt: at(9),
+      queuePosition: null,
+    });
+    const heldRunIds = yield* Effect.forEach(
+      [
+        [4, 2],
+        [5, 1],
+      ] as const,
+      ([ordinal, queuePosition]) =>
+        createRun(threadId, "queued", {
+          ordinal,
+          queuePosition,
+          queueHeld: true,
+          requestedAt: at(6 + ordinal),
+          startedAt: null,
+        }),
+    );
+    if (scenario.latest !== undefined) {
+      yield* createRun(threadId, scenario.latest, {
+        ordinal: 6,
+        requestedAt: at(21),
+        startedAt: at(21),
+        completedAt: scenario.latest === "running" ? null : at(30),
+      });
+    }
+    if (scenario.stop !== undefined) {
+      const stoppedAt = at(scenario.stop === "before" ? 4 : 15);
+      const runId = scenario.stop === "during" ? cutRunId : olderRunId;
+      yield* projections.apply({
+        id: EventId.make(`event:${threadId}:stop`),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        occurredAt: stoppedAt,
+        payload: {
+          id: TurnItemId.make(`item:${threadId}:stop`),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: "Interrupt requested",
+          startedAt: stoppedAt,
+          completedAt: stoppedAt,
+          updatedAt: stoppedAt,
+          type: "run_interrupt_request",
+          message: "Stopped",
+        },
+      });
+    }
+    yield* outbox.enqueue(
+      Array.from({ length: scenario.resends ?? 0 }, (_, index) => ({
+        id: `effect:resend:${index}`,
+        commandId: CommandId.make(`command:restart-resend:${heldRunIds[0]}`),
+        threadId,
+        request: { type: "provider-turn.start" as const, runId: heldRunIds[0]! },
+      })),
+    );
+    if (scenario.resends !== undefined) {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET attempt_count = 1, status = 'succeeded'`;
+    }
+
+    if (scenario.steered === true) {
+      // Queued again after its steer: its turn item from the cut turn waits with it.
+      const messageId = MessageId.make(`message:${heldRunIds[1]}`);
+      yield* projections.apply({
+        id: EventId.make(`event:${threadId}:steered`),
+        type: "turn-item.updated",
+        threadId,
+        runId: heldRunIds[1]!,
+        occurredAt: at(20),
+        payload: {
+          id: TurnItemId.make(`item:${threadId}:steered`),
+          threadId,
+          runId: heldRunIds[1]!,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "pending",
+          title: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: at(20),
+          type: "user_message",
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "queued_turn",
+          messageId,
+          text: "Steered",
+          attachments: [],
+        },
+      });
+    }
+
+    const trigger = scenario.trigger ?? "startup";
+    yield* recovery.reconcile(trigger);
+    // The next start finds the same answer, so nothing is released or held twice.
+    yield* recovery.reconcile(trigger);
+
+    const { runs } = yield* projections.getThreadProjection(threadId);
+    const held = runs.filter((run) => heldRunIds.includes(run.id));
+    assert.deepEqual(
+      held.map((run) => [run.status, run.queueHeld ?? false, run.queuePosition]),
+      [
+        ["queued", !scenario.released, 2],
+        ["queued", !scenario.released || scenario.steered === true, 1],
+      ],
+    );
+    assert.equal(runs.find((run) => run.id === removedRunId)?.status, "cancelled");
+    assert.equal(yield* projections.canStartQueuedRun(threadId), scenario.released);
+  }).pipe(
+    Effect.provide(
+      makeRecoveryLayer({ continueThreadsAfterServerUpdate: scenario.resumes ?? true }),
+    ),
+  ),
+);
+
 it.effect.each(["startup", "shutdown"] as const)(
   "stops a detached session and its orphaned active provider thread on %s",
   (trigger) =>
@@ -427,6 +603,7 @@ it.effect("selects unfinished recovery work without reading settled thread histo
         "subagents_settled_idx",
       ],
       ["queued-runs", [queued], "runs_recovery_idx"],
+      ["held-queues", [], "runs_recovery_idx"],
       ["restart-continuations", [], "turn_items_recovery_idx", "runs_recovery_idx"],
       ["unread-steers", [], "turn_items_active_run_idx"],
       ["delegated-completions", [delivery], "runs_delegated_delivery_idx"],

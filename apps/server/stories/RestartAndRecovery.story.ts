@@ -121,6 +121,25 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
     );
   });
 
+  it.effect("keeps a message steered into the cut turn held across later restarts", () => {
+    const t1 = Thread.ref("restart-steered");
+    return autoContinueStory(
+      Story.runningTurn(t1, "first task"),
+      Story.when(Thread.steer(t1, "maybe read")),
+      Story.call(Provider.steerTurn, { threadId: t1 }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+      Story.reconcile("startup"),
+      Story.turnStarts(t1),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["cancelled", "queued:held", "completed"]),
+
+      // Nobody knows whether the agent read it, so a later start must not send it again.
+      Story.reconcile("startup"),
+      Story.runs(t1, ["cancelled", "queued:held", "completed"]),
+    );
+  });
+
   it.effect(
     "sends a user message again when the restart cut it before the provider took it",
     () => {
