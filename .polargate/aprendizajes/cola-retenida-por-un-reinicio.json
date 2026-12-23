@@ -4,7 +4,7 @@
   "base_commit": "04299497188392f5fee0f56043f7d0cc65772794",
   "reglas_fuente": {
     "repo": "pedrociordia/portal-polargate",
-    "commit": "7e4fb6b5ec6954b23db81b5841cf9a441f2edc66"
+    "commit": "809a16cefa27085359311378bbb25da6d5310137"
   },
   "titulo": "La cola que retuvo un reinicio anterior sigue sola al arrancar",
   "tipo": "nueva",
@@ -15,7 +15,7 @@
     {
       "codigo": "DEV-24",
       "hash": "a71a9bccf5cf13f78316d011c6c44c4d3a4db0a455971d1758a3ffa487b2b4fc",
-      "aplicacion": "La prueba de la cola heredada falló antes del arreglo porque los mensajes seguían retenidos, y pasa con él; el caso del mensaje que el turno cortado pudo leer también se vio fallar primero."
+      "aplicacion": "La comprobación de tipos del repo entero encontró otro sitio que lista los tipos de recuperación y que la prueba del fichero no veía. La prueba de la cola heredada falló antes del arreglo porque los mensajes seguían retenidos, y pasa con él; el caso del mensaje que el turno cortado pudo leer también se vio fallar primero."
     },
     {
       "codigo": "DEV-28",
@@ -37,8 +37,10 @@
     ]
   },
   "cambios": {
-    "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts": "7941eb37ae9a8d8cd96b56ed3fb6c5935f1cc5f27d530702d63f5238aab7ad63",
+    "apps/server/scripts/migrate-dev-db.ts": "4b78ce8b4bb258b053666bb8a51476fec42b816bf868055a8bd9a05a1bee1040",
+    "apps/server/src/orchestration-v2/ProjectionRecovery.test.ts": "84dce603ed92878035f583dbeb6f9b755a6f38bc6c13a370a2009e617b069d5c",
     "apps/server/src/orchestration-v2/ProjectionStore.ts": "3a02ea7f468223de11e2996ec3809f19a9fc9614bafb98680d97648c926e42dd",
-    "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts": "1dea5b582b7b6f0762e85a5116eeb91cab0f631374dd2b3a354266a361e26183"
+    "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts": "5bf1d785c9e4ce7e807af6dec1fe8facec7cbcdc90f3951ffa7410b0b1a8d65c",
+    "apps/server/stories/RestartAndRecovery.story.ts": "038d8cda4f78707871fb1da3df33e893c8f75e8964759474c67924f2d60aae5a"
   }
 }
