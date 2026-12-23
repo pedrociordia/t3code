@@ -230,7 +230,7 @@ it.effect.each([
 
 it.effect.each([
   { name: "a turn the restart cut", released: true },
-  { name: "a turn this restart cuts", released: true, latest: "running" },
+  { name: "a cut turn, with a later one this restart resends", released: true, latest: "running" },
   { name: "a cut turn whose continuation finished", released: true, latest: "completed" },
   { name: "a Stop on the cut turn", released: false, stop: "during" },
   { name: "a Stop while idle, on an older turn", released: false, stop: "older" },
@@ -347,20 +347,38 @@ it.effect.each([
     }
 
     if (scenario.steered === true) {
-      yield* outbox.enqueue([
-        {
-          id: "effect:steer",
-          commandId: CommandId.make("command:steer"),
+      // Queued again after its steer: its turn item from the cut turn waits with it.
+      const messageId = MessageId.make(`message:${heldRunIds[1]}`);
+      yield* projections.apply({
+        id: EventId.make(`event:${threadId}:steered`),
+        type: "turn-item.updated",
+        threadId,
+        runId: heldRunIds[1]!,
+        occurredAt: at(20),
+        payload: {
+          id: TurnItemId.make(`item:${threadId}:steered`),
           threadId,
-          request: {
-            type: "provider-turn.steer",
-            providerSessionId: ProviderSessionId.make("session:steered"),
-            providerThreadId: ProviderThreadId.make("provider-thread:steered"),
-            providerTurnId: ProviderTurnId.make("provider-turn:steered"),
-            messageId: MessageId.make(`message:${heldRunIds[0]}`),
-          },
+          runId: heldRunIds[1]!,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "pending",
+          title: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: at(20),
+          type: "user_message",
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "queued_turn",
+          messageId,
+          text: "Steered",
+          attachments: [],
         },
-      ]);
+      });
     }
 
     const trigger = scenario.trigger ?? "startup";
@@ -373,8 +391,8 @@ it.effect.each([
     assert.deepEqual(
       held.map((run) => [run.status, run.queueHeld ?? false, run.queuePosition]),
       [
-        ["queued", !scenario.released || scenario.steered === true, 2],
-        ["queued", !scenario.released, 1],
+        ["queued", !scenario.released, 2],
+        ["queued", !scenario.released || scenario.steered === true, 1],
       ],
     );
     assert.equal(runs.find((run) => run.id === removedRunId)?.status, "cancelled");

@@ -334,8 +334,13 @@ export const make = Effect.gen(function* () {
       for (const run of held) {
         if (yield* resentTooOften(run.id)) return;
       }
-      const released = yield* Effect.filter(held, (run) =>
-        outbox.firstSteer(threadId, run.userMessageId).pipe(Effect.map(Option.isNone)),
+      // A queued message has no turn item before its run starts, unless it was steered first.
+      const steered = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["user_message"],
+        turnItemStatuses: ["pending"],
+      });
+      const released = held.filter(
+        (run) => !steered.turnItems.some((item) => item.runId === run.id),
       );
       if (released.length === 0) return;
       const commandId = CommandId.make(
