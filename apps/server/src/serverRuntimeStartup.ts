@@ -628,6 +628,15 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
     });
     yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
+    yield* runStartupPhase(
+      "orchestration-v2.queues.resume",
+      orchestrator.resumeQueuedRuns.pipe(
+        Effect.tap((resumed) =>
+          resumed === 0 ? Effect.void : Effect.logInfo("Resumed waiting queues", { resumed }),
+        ),
+        Effect.catch((cause) => Effect.logWarning("Failed to resume waiting queues", { cause })),
+      ),
+    ).pipe(forkParked);
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
     const projectStore = yield* ProjectStore.ProjectStoreV2;

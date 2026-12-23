@@ -94,6 +94,7 @@ import { chatMarkdownClipboardPayload } from "../../markdown-clipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection } from "~/textDirection";
+import { useDelayedStatus } from "~/hooks/useDelayedStatus";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
@@ -334,7 +335,16 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
-  const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const modelSwitchNote = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  // A healthy server answers before this shows.
+  const sending = useDelayedStatus(row.message.id, row.message.unacknowledged ?? null);
+  const note = sending ? (
+    <span role="status" className="text-xs text-muted-foreground">
+      <T>Sending…</T>
+    </span>
+  ) : (
+    modelSwitchNote
+  );
   const specialRow =
     ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock

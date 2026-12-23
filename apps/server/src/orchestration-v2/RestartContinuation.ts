@@ -399,6 +399,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         Effect.gen(function* () {
           const threads = yield* ThreadManagementService.ThreadManagementService;
           yield* threads.recoverDelegatedTask(input.threadId, { sourceRunId: input.sourceRunId });
+          // A declined continuation leaves nothing whose end would move the queue.
+          yield* threads.resumeQueuedRun(input.threadId);
         }),
       ),
     ),

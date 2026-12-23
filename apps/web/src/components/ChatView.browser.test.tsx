@@ -1,6 +1,10 @@
 import { applyThemePalette, POKEDEX_THEME } from "~/themePalette";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   NodeId,
@@ -22,7 +26,12 @@ import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
-import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  DraftId,
+  partializeComposerDraftStoreState,
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
@@ -1118,6 +1127,55 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+});
+
+it("an unacknowledged message survives a reload, beside a newer draft, until the server saves it", async () => {
+  const thread = threadWithHistory("unacknowledged-send", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  let hold = true;
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    // A frozen server takes the command and never answers.
+    holdCommand: (command) => hold && command.type === "message.dispatch",
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const savedPrompt = () => {
+    const state = useComposerDraftStore.getState();
+    return partializeComposerDraftStoreState(state).draftsByThreadKey[scopedThreadKey(threadRef)]
+      ?.prompt;
+  };
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("Check the Teams message{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
+  );
+  await expect.element(page.getByText("Sending…"), { timeout: 6_000 }).toBeVisible();
+  expect(savedPrompt()).toBe("Check the Teams message");
+  await userEvent.keyboard("Next draft");
+  await vi.waitFor(() => expect(savedPrompt()).toBe("Check the Teams message\n\nNext draft"));
+
+  hold = false;
+  await rejectPendingCommand("The disk is full.");
+  await expect.element(page.getByText("Message not sent")).toBeVisible();
+  await expect.element(page.getByText("Sending…")).not.toBeInTheDocument();
+  expect(savedPrompt()).toBe("Next draft");
+
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Next draft")).toBeVisible();
+  await vi.waitFor(() => expect(savedPrompt() ?? "").toBe(""));
 });
 
 import appCss from "../index.css?inline";

@@ -616,7 +616,7 @@ interface ComposerDraftStoreState {
    * "Open draft" toast) after the draft is gone. In memory only, one small entry per sent draft.
    */
   promotedDraftRedirects: Record<string, ScopedThreadRef>;
-  /** Content cleared by a send that is still uploading, saved in place of an empty draft until then. */
+  /** Content cleared by a send the server has not saved yet, kept in the saved draft until then. */
   sendingDraftsByThreadKey: Record<string, ComposerThreadDraftState>;
   rewindingThreadKeys: ReadonlySet<string>;
   stickyModelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
@@ -1021,6 +1021,30 @@ function composerDraftContent({
   ...content
 }: ComposerThreadDraftState) {
   return content;
+}
+
+/** The unsaved message goes first, ahead of whatever was typed after sending it. */
+function draftWithUnsavedSend(
+  sending: ComposerThreadDraftState,
+  live: ComposerThreadDraftState | undefined,
+): ComposerThreadDraftState {
+  if (!live || !composerDraftHasUserContent(live)) {
+    return { ...(live ?? sending), ...composerDraftContent(sending) };
+  }
+  return {
+    ...live,
+    prompt: [sending.prompt, live.prompt].filter((prompt) => prompt.trim().length > 0).join("\n\n"),
+    images: [...sending.images, ...live.images],
+    files: [...sending.files, ...live.files],
+    nonPersistedImageIds: [...sending.nonPersistedImageIds, ...live.nonPersistedImageIds],
+    persistedAttachments: [...sending.persistedAttachments, ...live.persistedAttachments],
+    terminalContexts: [...sending.terminalContexts, ...live.terminalContexts],
+    previewAnnotations: [...sending.previewAnnotations, ...live.previewAnnotations],
+    reviewComments: [...sending.reviewComments, ...live.reviewComments],
+    threadContexts: [...sending.threadContexts, ...live.threadContexts],
+    environmentContexts: [...sending.environmentContexts, ...live.environmentContexts],
+    replyTo: live.replyTo ?? sending.replyTo,
+  };
 }
 
 function withoutModelPick(draft: ComposerThreadDraftState): ComposerThreadDraftState {
@@ -2545,11 +2569,8 @@ export function partializeComposerDraftStoreState(
     }
     const live = state.draftsByThreadKey[threadKey];
     const sending = state.sendingDraftsByThreadKey[threadKey];
-    // A reload before the upload finishes would otherwise lose the message the server never got.
-    const draft =
-      sending && !composerDraftHasUserContent(live)
-        ? { ...(live ?? sending), ...composerDraftContent(sending) }
-        : live;
+    // A reload before the server saves the message would otherwise lose it.
+    const draft = sending ? draftWithUnsavedSend(sending, live) : live;
     if (!draft) continue;
     if (state.draftThreadsByThreadKey[threadKey] !== undefined && !keptSessionKeys.has(threadKey)) {
       continue;

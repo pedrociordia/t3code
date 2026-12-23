@@ -41,22 +41,24 @@ const layerTest = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   EffectOutbox.layer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
-const layerRecoveryTest = ProviderRuntimeRecovery.layer.pipe(
-  Layer.provideMerge(
-    EventSink.layer.pipe(
-      Layer.provideMerge(
-        Layer.mergeAll(
-          EventStore.layer,
-          ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-          EffectOutbox.layer,
-          IdAllocator.layer,
-        ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+const makeRecoveryLayer = (settings: Parameters<typeof ServerSettings.layerTest>[0] = {}) =>
+  ProviderRuntimeRecovery.layer.pipe(
+    Layer.provideMerge(
+      EventSink.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+            EffectOutbox.layer,
+            IdAllocator.layer,
+          ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+        ),
       ),
     ),
-  ),
-  Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(NodeCrypto.layerSecureRandom),
-);
+    Layer.provide(ServerSettings.layerTest(settings)),
+    Layer.provide(NodeCrypto.layerSecureRandom),
+  );
+const layerRecoveryTest = makeRecoveryLayer();
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 const driver = ProviderDriverKind.make("codex");
@@ -139,9 +141,14 @@ const createRun = Effect.fn(function* (
   return runId;
 });
 
-it.effect.each(["startup", "shutdown"] as const)(
-  "%s cancels queued buffered wakes and holds durable messages",
-  (trigger) =>
+it.effect.each([
+  { trigger: "startup", resumes: true },
+  { trigger: "shutdown", resumes: true },
+  { trigger: "startup", resumes: false },
+  { trigger: "shutdown", resumes: false },
+] as const)(
+  "$trigger cancels queued buffered wakes and holds durable messages unless work resumes ($resumes)",
+  ({ trigger, resumes }) =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
@@ -209,10 +216,16 @@ it.effect.each(["startup", "shutdown"] as const)(
       for (const threadId of durableThreads) {
         const projection = yield* projections.getThreadProjection(threadId);
         assert.equal(projection.runs[0]?.status, "queued");
-        assert.isTrue(projection.runs[0]?.queueHeld);
+        assert.equal(projection.runs[0]?.queueHeld ?? false, !resumes);
       }
-      assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
-    }).pipe(Effect.provide(layerRecoveryTest)),
+      // Recovery has nothing left to write: a second pass must not touch the queue.
+      const again = yield* recovery.reconcile(trigger);
+      assert.equal(again.terminalizedRuns, 0);
+      for (const threadId of durableThreads) {
+        const projection = yield* projections.getThreadProjection(threadId);
+        assert.equal(projection.runs[0]?.queueHeld ?? false, !resumes);
+      }
+    }).pipe(Effect.provide(makeRecoveryLayer({ continueThreadsAfterServerUpdate: resumes }))),
 );
 
 it.effect.each(["startup", "shutdown"] as const)(

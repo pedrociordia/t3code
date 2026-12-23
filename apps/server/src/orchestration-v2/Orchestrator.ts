@@ -493,7 +493,9 @@ export interface OrchestratorV2DispatchResult {
 }
 
 export interface OrchestratorV2Shape {
+  /** Starts waiting queues after a restart. A thread with a continuation to come goes after it. */
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  readonly resumeQueuedRun: (threadId: ThreadId) => Effect.Effect<boolean>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -4264,23 +4266,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const resumeQueuedRuns = Effect.gen(function* () {
-    const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
-    let resumed = 0;
-    for (const threadId of threadIds) {
-      const resumedThread = yield* Effect.gen(function* () {
-        if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-        yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
-        return true;
-      }).pipe(
+  const resumeQueuedRun = Effect.fn("Orchestrator.resumeQueuedRun")(
+    function* (threadId: ThreadId) {
+      if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
+      yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
+      return true;
+    },
+    (effect, threadId) =>
+      effect.pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Failed to resume queued V2 run after recovery", {
             threadId,
             cause,
           }).pipe(Effect.as(false)),
         ),
-      );
-      if (resumedThread) {
+      ),
+  );
+
+  const resumeQueuedRuns = Effect.gen(function* () {
+    const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
+    let resumed = 0;
+    for (const threadId of threadIds) {
+      // Starting the queue first would make the cut turn look superseded and drop it.
+      if (yield* effectOutbox.hasUnsettledRestartContinuation(threadId)) continue;
+      if (yield* resumeQueuedRun(threadId)) {
         resumed += 1;
       }
     }
@@ -20018,6 +20027,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    resumeQueuedRun,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,
